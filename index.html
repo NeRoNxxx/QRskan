@@ -163,8 +163,6 @@ select{padding:9px 12px}
 select:focus,input:focus,textarea:focus{outline:none;border-color:rgba(139,123,255,.6);
   box-shadow:0 0 0 3px rgba(124,92,255,.18)}
 
-#debugCanvasWrap{display:none;margin-top:4px}
-#debugCanvas{width:100%;border:1px solid var(--line);border-radius:14px;background:#000;display:block}
 
 /* ---------- progress ---------- */
 .progress{height:8px;background:rgba(255,255,255,.07);border-radius:99px;overflow:hidden;margin:12px 0 8px;display:none;position:relative}
@@ -314,16 +312,6 @@ details pre{font-size:11px;background:rgba(0,0,0,.3);border:1px solid var(--line
       <label class="switch"><input type="checkbox" id="chkAggr"><span class="slider"></span></label>
     </div>
     <div class="switch-row">
-      <div><label for="chkAutoTorch">Авто-фонарик</label>
-        <div class="muted">Включает свет автоматически при недостатке освещения</div></div>
-      <label class="switch"><input type="checkbox" id="chkAutoTorch"><span class="slider"></span></label>
-    </div>
-    <div class="switch-row">
-      <div><label for="chkDebug">Отладочный превью</label>
-        <div class="muted">Показывает обработанное изображение последней попытки</div></div>
-      <label class="switch"><input type="checkbox" id="chkDebug"><span class="slider"></span></label>
-    </div>
-    <div class="switch-row">
       <div><label for="selFormats">Типы кодов</label>
         <div class="muted">Узкий список форматов — меньше ложных срабатываний</div></div>
       <select id="selFormats">
@@ -352,11 +340,6 @@ details pre{font-size:11px;background:rgba(0,0,0,.3);border:1px solid var(--line
     <div class="hint">Для совсем убитых фото: перебирает масштабы (0.5×–3×), повороты, все виды бинаризации и оба декодера. Работает офлайн, без камеры.</div>
   </div>
 
-  <div id="debugCanvasWrap" class="card">
-    <div class="muted" style="margin-bottom:6px">Последняя обработанная попытка: <b id="debugLabel">—</b></div>
-    <canvas id="debugCanvas"></canvas>
-  </div>
-
   <div class="err-box" id="errBox" style="display:none">
     <b id="errTitle"></b>
     <div id="errMsg" style="margin-top:4px"></div>
@@ -376,6 +359,11 @@ details pre{font-size:11px;background:rgba(0,0,0,.3);border:1px solid var(--line
       <button id="btnShareText" class="btn grow">Поделиться текстом</button>
       <button id="btnShareImg" class="btn grow">Поделиться картинкой</button>
       <button id="btnDlImg" class="btn grow">Скачать PNG</button>
+    </div>
+    <div class="switch-row" style="margin-top:12px">
+      <div><label for="chkGs1">GS1-режим (FNC1)</label>
+        <div class="muted">Кодирует raw-данные отсканированного GS1-кода с разделителями FNC1, а не показанный текст</div></div>
+      <label class="switch"><input type="checkbox" id="chkGs1"><span class="slider"></span></label>
     </div>
     <div class="hint">Уровень коррекции ошибок H — QR восстанавливается до 30% повреждений.</div>
   </div>
@@ -404,6 +392,7 @@ details pre{font-size:11px;background:rgba(0,0,0,.3);border:1px solid var(--line
       <summary>Технические детали</summary>
       <pre id="scanRaw"></pre>
     </details>
+    <div class="qr-out" id="mQrWrap" style="display:none"><canvas id="mQrCanvas"></canvas></div>
     <div class="row">
       <button id="mCopy" class="btn primary grow">Копировать</button>
       <button id="mUse" class="btn grow">В генератор</button>
@@ -429,7 +418,7 @@ Minimum version required to store current data is: `+i+`.
 
 <script type="module">
 /* ============================================================
-   DMS Scanner Pro v0.3 — сканирование повреждённых DataMatrix / QR
+   DMS Scanner Pro v0.5 — сканирование повреждённых DataMatrix / QR
    Конвейер: light-методы → ROI → heavy-методы (Sauvola sweep,
    морфология, CLAHE, локальная нормализация, upscale, тайлы,
    burst-усреднение) → 2 декодера (zxing-wasm + jsQR).
@@ -450,6 +439,8 @@ const CFG = {
   tileGrid: 3,              // тайлы по стороне
   tileOverlap: 0.25,
   successPause: 900,
+  scanDebounceMs: 2500,   // анти-повтор: тот же код не срабатывает дважды подряд
+  aggAutoFrames: 60,      // тиков без результата до авто-включения усиленного режима
   historyMax: 80,
   upscaleScales: [2, 3],
   sauvolaWins: [9, 15, 21, 31],
@@ -469,7 +460,7 @@ const state = {
   lightCursor: 0, heavyCursor: 0, methodQueue: [],
   burstPending: 0, burstFrames: [], burstGray: null,
   roiCache: null, roiSkip: 0, roiAttempts: 0,
-  torchSupported: false, torchOn: false, manualTorch: false, autoTorch: false, autoTorchActive: false,
+  torchSupported: false, torchOn: false, manualTorch: false, autoTorch: true, autoTorchActive: false,
   aggressive: false, debug: false,
   formats: 'dmqr',
   autoFocusMode: null, autoFocusCounter: 0,
@@ -1011,6 +1002,9 @@ function coverTransform() {
 }
 function clearOverlay() { overlayCtx.clearRect(0, 0, overlay.width, overlay.height); }
 let successShape = null, successTime = 0;
+let lastScanText = '', lastScanTime = 0; // анти-повтор
+let lastGenRaw = null; // raw последнего перенесённого в генератор кода
+let noHitTicks = 0; // тиков подряд без результата (для авто-усиления)
 const animBox = { x: 0, y: 0, w: 0, h: 0, a: 0 };
 function videoToCanvas(p, t, z) {
   const cx = overlay.width / 2, cy = overlay.height / 2;
@@ -1310,6 +1304,13 @@ async function runTick() {
     } else {
       state.noResult++;
     }
+    noHitTicks++;
+    if (!state.aggressive && noHitTicks >= CFG.aggAutoFrames) {
+      state.aggressive = true;
+      const cb = $('chkAggr'); if (cb) cb.checked = true;
+      updateHud();
+      showToast('Код долго не читается — включён усиленный режим');
+    }
     if (state.frameCounter % 60 === 0) refreshAutofocus();
     if (state.frameCounter % 15 === 0) updateHud();
   } finally {
@@ -1426,6 +1427,10 @@ function resetScanState() {
   state.roiCache = null; state.burstFrames = [];
   successShape = null; successTime = 0;
   animBox.a = 0;
+  lastScanText = ''; lastScanTime = 0;
+  noHitTicks = 0;
+  const aggCb = $('chkAggr');
+  state.aggressive = aggCb ? aggCb.checked : false;
   state.zoomCurrent = 1; state.zoomTarget = 1; state.zoomCooldown = 0;
   state.hwZoomCurrent = 1;
   video.style.transform = '';
@@ -1538,9 +1543,17 @@ function displayScanText(t) {
   return t.replace(/\x1D/g, '␝').replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, '');
 }
 function onSuccess(hit) {
+  const rawText = String(hit.text || '');
+  const tnow = performance.now();
+  if (rawText === lastScanText && tnow - lastScanTime < CFG.scanDebounceMs) {
+    state.noResult = 0;
+    return;
+  }
+  lastScanText = rawText; lastScanTime = tnow;
   if (successLatch) return;
   successLatch = true;
   setStatus('Код распознан ✓', 'ok');
+  if (navigator.vibrate) { try { navigator.vibrate(90); } catch (e) {} }
   if (hit.box) {
     successShape = hit.box; successTime = performance.now();
     const tb = bboxOfPts(hit.box);
@@ -1571,6 +1584,16 @@ function handleScanResult(hit) {
   $('scanModalTitle').textContent = gs1 ? 'Результат (GS1)' : 'Результат';
   openScanModal();
   addToHistory({ time: Date.now(), text: shown, raw, format: fmt, source: hit.source || 'камера' });
+  const mqr = $('mQrCanvas');
+  const mwrap = $('mQrWrap');
+  if (mqr && mwrap) {
+    mwrap.style.display = 'none';
+    if (qrcodeLib && qrcodeLib.toCanvas) {
+      qrcodeLib.toCanvas(mqr, raw, { width: 190, margin: 1, errorCorrectionLevel: 'H' })
+        .then(() => { mwrap.style.display = 'flex'; })
+        .catch(() => { mwrap.style.display = 'none'; });
+    }
+  }
 }
 async function copyText(t) {
   try { await navigator.clipboard.writeText(t); showToast('Скопировано'); return; } catch (e) {}
@@ -1581,8 +1604,11 @@ async function copyText(t) {
     showToast('Скопировано');
   } catch (e) { showToast('Не удалось скопировать'); }
 }
-function useScannedText(text) {
+function useScannedText(text, raw) {
   $('genText').value = text;
+  lastGenRaw = raw || null;
+  const cb = $('chkGs1');
+  if (cb) cb.checked = !!(raw && isGS1Text(raw) && raw !== text);
   switchTab('generator');
   generateQR();
   showToast('Перенесено в генератор');
@@ -1644,10 +1670,12 @@ async function generateQR() {
   const text = $('genText').value.trim();
   if (!text) { showToast('Введите текст'); return; }
   if (!qrcodeLib) { showToast('Библиотека генерации не загрузилась'); return; }
+  const raw = lastGenRaw;
+  const enc = ($('chkGs1').checked && raw && isGS1Text(raw)) ? raw : text;
   try {
-    await qrcodeLib.toCanvas($('qrCanvas'), text, { width: 340, margin: 2, errorCorrectionLevel: 'H' });
+    await qrcodeLib.toCanvas($('qrCanvas'), enc, { width: 340, margin: 2, errorCorrectionLevel: 'H' });
     state.lastGeneratedCanvas = $('qrCanvas');
-    state.lastGeneratedText = text;
+    state.lastGeneratedText = enc;
   } catch (e) {
     showErr('Ошибка генерации', (e && e.message) || String(e));
   }
@@ -1767,11 +1795,6 @@ function wireEvents() {
   });
   $('btnTorch').addEventListener('click', () => { state.manualTorch = true; setTorch(!state.torchOn); });
   $('chkAggr').addEventListener('change', e => { state.aggressive = e.target.checked; updateHud(); });
-  $('chkAutoTorch').addEventListener('change', e => { state.autoTorch = e.target.checked; });
-  $('chkDebug').addEventListener('change', e => {
-    state.debug = e.target.checked;
-    $('debugCanvasWrap').style.display = state.debug ? 'block' : 'none';
-  });
   $('selFormats').addEventListener('change', () => { state.formats = $('selFormats').value; });
   $('btnPhoto').addEventListener('click', () => $('fileInput').click());
   $('fileInput').addEventListener('change', e => {
@@ -1784,6 +1807,16 @@ function wireEvents() {
     else if (state.scanning) { stopScanning(); setStatus('Остановлено', ''); }
   });
   $('btnGen').addEventListener('click', generateQR);
+  $('chkGs1').addEventListener('change', e => {
+    if (e.target.checked) {
+      if (!lastGenRaw || !isGS1Text(lastGenRaw)) { e.target.checked = false; showToast('Нет GS1-данных для этого текста'); return; }
+    }
+    generateQR();
+  });
+  $('genText').addEventListener('input', () => {
+    lastGenRaw = null;
+    $('chkGs1').checked = false;
+  });
   $('btnShareText').addEventListener('click', () => {
     const t = $('genText').value.trim();
     if (t) shareText(t); else showToast('Введите текст');
@@ -1802,7 +1835,7 @@ function wireEvents() {
       if (it) copyText(it.raw != null ? it.raw : it.text);
     } else if (t.dataset.gen !== undefined) {
       const it = h[+t.dataset.gen];
-      if (it) useScannedText(it.raw != null ? it.raw : it.text);
+      if (it) useScannedText(it.text, it.raw);
     } else if (t.dataset.del !== undefined) {
       h.splice(+t.dataset.del, 1);
       saveHistory(h);
@@ -1810,7 +1843,7 @@ function wireEvents() {
     }
   });
   $('mCopy').addEventListener('click', () => copyText(state.lastRaw || ''));
-  $('mUse').addEventListener('click', () => { closeScanModal(); if (state.lastRaw) useScannedText(state.lastRaw); });
+  $('mUse').addEventListener('click', () => { closeScanModal(); if (state.lastRaw) useScannedText(state.lastResult || state.lastRaw, state.lastRaw); });
   $('mShare').addEventListener('click', () => { const t = state.lastRaw || state.lastResult; if (t) shareText(t); });
   $('mClose').addEventListener('click', closeScanModal);
   window.addEventListener('resize', () => { if (state.scanning) drawOverlay(); });
