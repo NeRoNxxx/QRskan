@@ -418,7 +418,7 @@ Minimum version required to store current data is: `+i+`.
 
 <script type="module">
 /* ============================================================
-   DMS Scanner Pro v1.2 — сканирование повреждённых DataMatrix / QR
+   DMS Scanner Pro v1.3 — сканирование повреждённых DataMatrix / QR
    Конвейер: light-методы → ROI → heavy-методы (Sauvola sweep,
    морфология, CLAHE, локальная нормализация, upscale, тайлы,
    burst-усреднение) → 2 декодера (zxing-wasm + jsQR).
@@ -1072,8 +1072,12 @@ function baseMapper(c) {
   return mkMapper(null, 0, 0, c.vw / capW, c.vh / capH);
 }
 function roiToVideo() {
-  if (!state.roiCache) return null;
-  const R = state.roiCache;
+  let R = state.roiCache;
+  if (!R) {
+    // по умолчанию — центральная зона кадра: пользователь наводит код почти по центру
+    const vw = video.videoWidth || capW || 1280, vh = video.videoHeight || capH || 960;
+    R = { x: Math.round(vw * 0.22), y: Math.round(vh * 0.22), w: Math.round(vw * 0.56), h: Math.round(vh * 0.56) };
+  }
   const m = baseMapper(cropRect());
   const p1 = mapPoint(m, R.x, R.y), p2 = mapPoint(m, R.x + R.w, R.y + R.h);
   return { x: p1[0], y: p1[1], w: p2[0] - p1[0], h: p2[1] - p1[1] };
@@ -1258,8 +1262,8 @@ function drawOverlay() {
   let target = null, color = 'rgba(124,92,255,0.95)', fill = null, pulse = false;
   if (successShape && now - successTime < 2600) {
     target = bboxOfPts(successShape); color = '#34d399'; fill = 'rgba(52,211,153,0.10)';
-  } else if (state.roiCache && state.scanning) {
-    target = roiToVideo();
+  } else if (state.scanning) {
+    target = roiToVideo(); // обнаруженный ROI или центральная зона по умолчанию
     pulse = true;
   }
   const vw = video.videoWidth || capW || 1280, vh = video.videoHeight || capH || 960;
@@ -1592,6 +1596,17 @@ async function runTick() {
         const dy = (r.y + r.h / 2) * ky - (prevRoi.y + prevRoi.h / 2);
         if (Math.hypot(dx, dy) > Math.max(prevRoi.w, prevRoi.h) * 0.6 && r.score < prevRoi.score * 1.25) r = null;
       }
+      if (r && r.score >= 0.4) {
+        // магнит к центру: пользователь наводит код почти по центру кадра —
+        // бокс выравниваем по центру, если наклейка рядом и не крупная
+        const fx = tiny.w, fy = tiny.h;
+        const rcx = r.x + r.w / 2, rcy = r.y + r.h / 2;
+        if (Math.abs(rcx - fx / 2) <= fx * 0.10 && Math.abs(rcy - fy / 2) <= fy * 0.10 && r.w <= fx * 0.45 && r.h <= fy * 0.45) {
+          r = { x: Math.round(Math.max(0, Math.min(fx - r.w, fx / 2 - r.w / 2))),
+            y: Math.round(Math.max(0, Math.min(fy - r.h, fy / 2 - r.h / 2))),
+            w: r.w, h: r.h, score: r.score };
+        }
+      }
       const nowMs = performance.now();
       if (r) {
         const kx = full.w / tiny.w, ky = full.h / tiny.h;
@@ -1654,7 +1669,7 @@ function updateHud() {
     (state.noResult >= CFG.heavyStartFrames ? 'тяжёлый' : 'обычный');
   const zz = state.zoomCurrent || 1;
   $('chipMode').innerHTML = 'режим: <b>' + mode + (zz > 1.05 ? ' · ×' + zz.toFixed(1) : '') + '</b>';
-  $('chipRoi').innerHTML = 'ROI: <b>' + (state.roiCache ? Math.round(state.roiCache.w) + '×' + Math.round(state.roiCache.h) : '—') + '</b>';
+  $('chipRoi').innerHTML = 'ROI: <b>' + (state.roiCache ? Math.round(state.roiCache.w) + '×' + Math.round(state.roiCache.h) : 'центр') + '</b>';
   const l = state.lastAvgLight;
   $('chipLight').innerHTML = 'свет: <b>' + (l == null ? '—' : l < 60 ? 'тёмно' : l > 190 ? 'пересвет' : 'норма') + '</b>';
   $('chipLast').innerHTML = '<b>' + escapeHtml(state.lastMethodLabel || '—') + '</b>';
