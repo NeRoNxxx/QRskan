@@ -429,7 +429,7 @@ Minimum version required to store current data is: `+i+`.
 
 <script type="module">
 /* ============================================================
-   DMS Scanner Pro — сканирование повреждённых DataMatrix / QR
+   DMS Scanner Pro v0.2 — сканирование повреждённых DataMatrix / QR
    Конвейер: light-методы → ROI → heavy-методы (Sauvola sweep,
    морфология, CLAHE, локальная нормализация, upscale, тайлы,
    burst-усреднение) → 2 декодера (zxing-wasm + jsQR).
@@ -617,7 +617,7 @@ function adaptiveMeanBin(g, w, h, win, C) {
       const x0 = Math.max(0, x - r), x1 = Math.min(w - 1, x + r);
       const area = (y1 - y0 + 1) * (x1 - x0 + 1);
       const a = y0 * W + x0, b = y0 * W + x1 + 1, c = (y1 + 1) * W + x0, d2 = (y1 + 1) * W + x1 + 1;
-      const mean = (sum[d2] - sum[b] - sum[c] + sum[a]) / area;
+      const mean = (ii.sum[d2] - ii.sum[b] - ii.sum[c] + ii.sum[a]) / area;
       out[y * w + x] = g[y * w + x] > mean - C ? 255 : 0;
     }
   }
@@ -657,7 +657,7 @@ function bgSubtract(g, w, h, win) {
       const x0 = Math.max(0, x - r), x1 = Math.min(w - 1, x + r);
       const area = (y1 - y0 + 1) * (x1 - x0 + 1);
       const a = y0 * W + x0, b = y0 * W + x1 + 1, c = (y1 + 1) * W + x0, d2 = (y1 + 1) * W + x1 + 1;
-      const mean = (ii[d2] - ii[b] - ii[c] + ii[a]) / area;
+      const mean = (ii.sum[d2] - ii.sum[b] - ii.sum[c] + ii.sum[a]) / area;
       let v = 128 + (g[y * w + x] - mean) * 1.6;
       out[y * w + x] = v < 0 ? 0 : v > 255 ? 255 : v | 0;
     }
@@ -1273,6 +1273,7 @@ async function runTick() {
       video.style.transform = 'scale(' + state.zoomCurrent.toFixed(3) + ')';
     }
     updateFps();
+    stepZoomHardware();
     if (video.readyState < 2) return;
     const full = grabGray();
     if (state.frameCounter % 8 === 0) {
@@ -1346,9 +1347,23 @@ function setZoomHardware(z) {
     const track = state.stream && state.stream.getVideoTracks()[0];
     if (!track || !state.hwZoom) return;
     const { min, max } = state.hwZoom;
-    const val = min + (max - min) * Math.min(1, Math.max(0, (z - 1) / 2.2));
+    // zoom в constraints — кратность увеличения, а не нормированный прогресс:
+    // старая формула на телефонах с max=15..120 давала десятки кратно
+    const val = clamp(z, min, Math.min(max, 2.6));
     track.applyConstraints({ advanced: [{ zoom: val }] }).catch(() => {});
+    state.hwZoomCurrent = val;
   } catch (e) { /* зум не поддерживается устройством */ }
+}
+function stepZoomHardware() {
+  if (!state.hwZoom || !state.scanning) return;
+  const now = performance.now();
+  if (now - (state.hwZoomApplied || 0) < 220) return;
+  const t = Math.min(state.zoomTarget, 2.6);
+  const cur = state.hwZoomCurrent || 1;
+  const d = t - cur;
+  if (Math.abs(d) < 0.04) return;
+  setZoomHardware(cur + Math.sign(d) * Math.min(0.14, Math.abs(d)));
+  state.hwZoomApplied = now;
 }
 function maybeAutoZoom() {
   const now = performance.now();
@@ -1358,15 +1373,14 @@ function maybeAutoZoom() {
   if (!vr) return;
   const vw = video.videoWidth || capW, vh = video.videoHeight || capH;
   const f = Math.max(vr.w, vr.h) / Math.max(vw, vh);
-  const zMax = state.hwZoom ? state.hwZoom.max : 3.2;
+  const zMax = state.hwZoom ? Math.min(state.hwZoom.max, 2.6) : 2.2;
   let zt = state.zoomTarget;
-  if (f < 0.34) zt = Math.min(zMax, Math.max(zt, Math.min(1.9, Math.sqrt(0.45 / f))));
-  else if (f > 0.80) zt = Math.max(1, zt * 0.7);
+  if (f < 0.30) zt = Math.min(zMax, Math.max(zt, clamp(Math.sqrt(0.5 / f), 1, zMax)));
+  else if (f > 0.65) zt = Math.max(1, zt * 0.72);
   else return;
-  if (Math.abs(zt - state.zoomTarget) < 0.06) return;
+  if (Math.abs(zt - state.zoomTarget) < 0.05) return;
   state.zoomTarget = zt;
-  state.zoomCooldown = now + 900;
-  if (state.hwZoom) setZoomHardware(zt);
+  state.zoomCooldown = now + 1200;
 }
 
 /* ---------- камера, фонарик, автофокус ---------- */
@@ -1385,6 +1399,7 @@ async function startScanning() {
     const vtrack = stream.getVideoTracks()[0];
     const caps = vtrack && vtrack.getCapabilities ? vtrack.getCapabilities() : null;
     state.hwZoom = caps && caps.zoom ? { min: caps.zoom.min || 1, max: caps.zoom.max || 3.2 } : null;
+    state.hwZoomCurrent = 1;
     if (state.hwZoom) setZoomHardware(1);
     state.scanning = true;
     $('btnStopHeavy').disabled = false;
@@ -1410,6 +1425,7 @@ function resetScanState() {
   successShape = null; successTime = 0;
   animBox.a = 0;
   state.zoomCurrent = 1; state.zoomTarget = 1; state.zoomCooldown = 0;
+  state.hwZoomCurrent = 1;
   video.style.transform = '';
 }
 function resetStartButton() {
@@ -1424,8 +1440,18 @@ function stopScanning(keepStatus) {
     state.stream = null;
   }
   video.srcObject = null;
-  video.style.transform = '';
-  state.zoomCurrent = 1; state.zoomTarget = 1;
+  if (successShape) {
+    // во время зелёной анимации не сбрасываем зум — иначе рамка перелетает по кадру
+    setTimeout(() => {
+      if (state.scanning) return;
+      state.zoomCurrent = 1; state.zoomTarget = 1;
+      video.style.transform = '';
+      if (state.hwZoom) setZoomHardware(1);
+    }, 2700);
+  } else {
+    video.style.transform = '';
+    state.zoomCurrent = 1; state.zoomTarget = 1;
+  }
   if (successShape) drawSuccessFrames(); else clearOverlay();
   if (!keepStatus) setStatus('', '');
   if (!keepStatus) $('camPlaceholder').style.display = 'flex';
@@ -1489,7 +1515,12 @@ function onSuccess(hit) {
   if (successLatch) return;
   successLatch = true;
   setStatus('Код распознан ✓', 'ok');
-  if (hit.box) { successShape = hit.box; successTime = performance.now(); drawOverlay(); }
+  if (hit.box) {
+    successShape = hit.box; successTime = performance.now();
+    const tb = bboxOfPts(hit.box);
+    animBox.x = tb.x; animBox.y = tb.y; animBox.w = tb.w; animBox.h = tb.h; animBox.a = 1;
+    drawOverlay();
+  }
   stopScanning(true);
   setTimeout(() => {
     handleScanResult(hit);
@@ -1538,6 +1569,11 @@ function closeScanModal() {
   modal.classList.remove('open');
   if (successAnimRaf) { cancelAnimationFrame(successAnimRaf); successAnimRaf = 0; }
   clearOverlay(); successShape = null; successTime = 0; animBox.a = 0;
+  if (!state.scanning) {
+    state.zoomCurrent = 1; state.zoomTarget = 1;
+    video.style.transform = '';
+    if (state.hwZoom) setZoomHardware(1);
+  }
 }
 modal.addEventListener('mousedown', e => { if (e.target === modal) closeScanModal(); });
 document.addEventListener('keydown', e => {
