@@ -418,7 +418,7 @@ Minimum version required to store current data is: `+i+`.
 
 <script type="module">
 /* ============================================================
-   DMS Scanner Pro v0.5 — сканирование повреждённых DataMatrix / QR
+   DMS Scanner Pro v0.6 — сканирование повреждённых DataMatrix / QR
    Конвейер: light-методы → ROI → heavy-методы (Sauvola sweep,
    морфология, CLAHE, локальная нормализация, upscale, тайлы,
    burst-усреднение) → 2 декодера (zxing-wasm + jsQR).
@@ -794,7 +794,7 @@ function cropScaleGray(g, w, h, sx, sy, sw, sh, targetSide, parent) {
   let nw, nh;
   if (aspect >= 1) { nw = targetSide; nh = Math.max(1, Math.round(targetSide / aspect)); }
   else { nh = targetSide; nw = Math.max(1, Math.round(targetSide * aspect)); }
-  const out = ensureBuf('cropOut', nw * nh, Uint8Array);
+  const out = new Uint8Array(nw * nh); // свежий буфер: тайлы не должны затирать друг друга
   const kx = sw / nw, ky = sh / nh;
   for (let y = 0; y < nh; y++) {
     const sy2 = Math.min(h - 1, Math.max(0, sy + (y + 0.5) * ky - 0.5));
@@ -873,6 +873,7 @@ function rotateGray(g, w, h, deg) {
   return { g: out, w: nw, h: nh };
 }
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+const yieldUI = () => new Promise(r => setTimeout(r, 0));
 
 /* ---------- декодеры ---------- */
 let zxingRead = null;
@@ -1108,67 +1109,100 @@ function sauvolaSweep(g, w, h, out, parent) {
   for (const [win, k] of combos)
     out.push({ g: sauvolaBin(g.slice(), w, h, win, k), w, h, mapper: parent, label: 'sauvola-sweep·' + win + '-' + k });
 }
-function heavyVariants(label, g, w, h, parent) {
-  const out = [];
-  if (label === 'sauvola-sweep') sauvolaSweep(g, w, h, out, parent);
-  else if (label === 'morph-sauvola') {
-    out.push({ g: sauvolaBin(morphOpen(g.slice(), w, h, 1), w, h, 15, 0.34), w, h, mapper: parent, label: 'morph-sauvola·open1' });
-    out.push({ g: sauvolaBin(morphClose(g.slice(), w, h, 1), w, h, 15, 0.34), w, h, mapper: parent, label: 'morph-sauvola·close1' });
-    out.push({ g: sauvolaBin(morphOpen(g.slice(), w, h, 2), w, h, 21, 0.34), w, h, mapper: parent, label: 'morph-sauvola·open2' });
-    out.push({ g: sauvolaBin(morphClose(g.slice(), w, h, 2), w, h, 21, 0.34), w, h, mapper: parent, label: 'morph-sauvola·close2' });
-  } else if (label === 'mean-sweep') {
-    out.push({ g: adaptiveMeanBin(g.slice(), w, h, 21, 10), w, h, mapper: parent, label: 'mean-sweep·21-10' });
-    out.push({ g: adaptiveMeanBin(g.slice(), w, h, 41, 16), w, h, mapper: parent, label: 'mean-sweep·41-16' });
-    out.push({ g: otsuBin(g.slice()), w, h, mapper: parent, label: 'mean-sweep·otsu' });
-  } else if (label === 'otsu-morph') {
-    out.push({ g: morphOpen(otsuBin(g.slice()), w, h, 1), w, h, mapper: parent, label: 'otsu-morph·open1' });
-    out.push({ g: morphClose(otsuBin(g.slice()), w, h, 1), w, h, mapper: parent, label: 'otsu-morph·close1' });
-    out.push({ g: morphOpen(otsuBin(g.slice()), w, h, 2), w, h, mapper: parent, label: 'otsu-morph·open2' });
-  } else if (label === 'bgsub-sauvola') {
-    const b = bgSubtract(g.slice(), w, h, 41);
-    out.push({ g: sauvolaBin(b, w, h, 15, 0.34), w, h, mapper: parent, label: 'bgsub-sauvola·s15' });
-    out.push({ g: otsuBin(b.slice()), w, h, mapper: parent, label: 'bgsub-sauvola·otsu' });
-  } else if (label === 'clahe-sauvola') {
-    const c = claheGray(g.slice(), w, h, 8, 3);
-    out.push({ g: sauvolaBin(c, w, h, 15, 0.34), w, h, mapper: parent, label: 'clahe-sauvola·s15' });
-    out.push({ g: otsuBin(c.slice()), w, h, mapper: parent, label: 'clahe-sauvola·otsu' });
-  } else if (label === 'sharpen-sauvola') {
-    out.push({ g: sauvolaBin(sharpenGray(g.slice(), w, h), w, h, 15, 0.34), w, h, mapper: parent, label: 'sharpen-sauvola·s15' });
-  } else if (label === 'upscale2') {
-    const nw = Math.min(2800, w * 2), nh = Math.min(2800, Math.round(h * nw / w));
-    const up = scaleGray(g, w, h, nw, nh, 'up2');
-    const mp = mkMapper(parent, 0, 0, w / nw, h / nh);
-    const upSh = sharpenGray(up.slice(), nw, nh);
-    const upBg = bgSubtract(up.slice(), nw, nh, Math.max(41, nw >> 5));
-    out.push({ g: sauvolaBin(up.slice(), nw, nh, 21, 0.34), w: nw, h: nh, mapper: mp, label: 'upscale2·s21' });
-    out.push({ g: otsuBin(up.slice()), w: nw, h: nh, mapper: mp, label: 'upscale2·otsu' });
-    out.push({ g: sauvolaBin(upBg, nw, nh, 15, 0.34), w: nw, h: nh, mapper: mp, label: 'upscale2·bgsub+s' });
-    out.push({ g: adaptiveMeanBin(up.slice(), nw, nh, 9, 6), w: nw, h: nh, mapper: mp, label: 'upscale2·mean9-6' });
-    out.push({ g: sauvolaBin(upSh, nw, nh, 15, 0.34), w: nw, h: nh, mapper: mp, label: 'upscale2·sharp+s' });
-  } else if (label === 'upscale3') {
-    const nw = Math.min(4200, w * 3), nh = Math.min(4200, Math.round(h * nw / w));
-    const up = scaleGray(g, w, h, nw, nh, 'up3');
-    const mp = mkMapper(parent, 0, 0, w / nw, h / nh);
-    out.push({ g: sauvolaBin(up.slice(), nw, nh, 15, 0.22), w: nw, h: nh, mapper: mp, label: 'upscale3·s15' });
-    out.push({ g: sauvolaBin(up.slice(), nw, nh, 31, 0.34), w: nw, h: nh, mapper: mp, label: 'upscale3·s31' });
-    out.push({ g: adaptiveMeanBin(up.slice(), nw, nh, 9, 6), w: nw, h: nh, mapper: mp, label: 'upscale3·mean9-6' });
-  } else if (label === 'tiles') {
+function heavyVariant(label, g, w, h, parent, i, prep) {
+  if (label === 'sauvola-sweep') {
+    const combos = [[15, 0.34], [21, 0.22], [21, 0.34], [31, 0.22], [9, 0.5], [31, 0.5]];
+    if (i >= combos.length) return null;
+    const [win, k] = combos[i];
+    return { g: sauvolaBin(g.slice(), w, h, win, k), w, h, mapper: parent, label: 'sauvola-sweep·' + win + '-' + k };
+  }
+  if (label === 'morph-sauvola') {
+    if (i >= 4) return null;
+    const r = i < 2 ? 1 : 2;
+    const base = i % 2 === 0 ? morphOpen(g.slice(), w, h, r) : morphClose(g.slice(), w, h, r);
+    return { g: sauvolaBin(base, w, h, i < 2 ? 15 : 21, 0.34), w, h, mapper: parent, label: 'morph-sauvola·' + (i % 2 === 0 ? 'open' : 'close') + r };
+  }
+  if (label === 'mean-sweep') {
+    if (i === 0) return { g: adaptiveMeanBin(g.slice(), w, h, 21, 10), w, h, mapper: parent, label: 'mean-sweep·21-10' };
+    if (i === 1) return { g: adaptiveMeanBin(g.slice(), w, h, 41, 16), w, h, mapper: parent, label: 'mean-sweep·41-16' };
+    if (i === 2) return { g: otsuBin(g.slice()), w, h, mapper: parent, label: 'mean-sweep·otsu' };
+    return null;
+  }
+  if (label === 'otsu-morph') {
+    if (i >= 3) return null;
+    const base = otsuBin(g.slice());
+    const r = i < 2 ? 1 : 2;
+    return { g: i === 1 ? morphClose(base, w, h, r) : morphOpen(base, w, h, r), w, h, mapper: parent, label: 'otsu-morph·' + (i === 1 ? 'close' : 'open') + r };
+  }
+  if (label === 'bgsub-sauvola') {
+    if (i >= 2) return null;
+    if (!prep.bg) prep.bg = bgSubtract(g.slice(), w, h, 41);
+    return i === 0
+      ? { g: sauvolaBin(prep.bg, w, h, 15, 0.34), w, h, mapper: parent, label: 'bgsub-sauvola·s15' }
+      : { g: otsuBin(prep.bg.slice()), w, h, mapper: parent, label: 'bgsub-sauvola·otsu' };
+  }
+  if (label === 'clahe-sauvola') {
+    if (i >= 2) return null;
+    if (!prep.c) prep.c = claheGray(g.slice(), w, h, 8, 3);
+    return i === 0
+      ? { g: sauvolaBin(prep.c, w, h, 15, 0.34), w, h, mapper: parent, label: 'clahe-sauvola·s15' }
+      : { g: otsuBin(prep.c.slice()), w, h, mapper: parent, label: 'clahe-sauvola·otsu' };
+  }
+  if (label === 'sharpen-sauvola') {
+    if (i >= 1) return null;
+    return { g: sauvolaBin(sharpenGray(g.slice(), w, h), w, h, 15, 0.34), w, h, mapper: parent, label: 'sharpen-sauvola·s15' };
+  }
+  if (label === 'upscale2') {
+    if (w * h * 4 > 10e6) return null;
+    if (i >= 5) return null;
+    if (!prep.up) {
+      const nw = Math.min(2800, w * 2), nh = Math.min(2800, Math.round(h * nw / w));
+      prep.up = scaleGray(g, w, h, nw, nh, 'up2');
+      prep.mp = mkMapper(parent, 0, 0, w / nw, h / nh);
+      prep.nw = nw; prep.nh = nh;
+    }
+    const { up, mp, nw, nh } = prep;
+    if (i === 0) return { g: sauvolaBin(up.slice(), nw, nh, 21, 0.34), w: nw, h: nh, mapper: mp, label: 'upscale2·s21' };
+    if (i === 1) return { g: otsuBin(up.slice()), w: nw, h: nh, mapper: mp, label: 'upscale2·otsu' };
+    if (i === 2) { if (!prep.bg) prep.bg = bgSubtract(up.slice(), nw, nh, Math.max(41, nw >> 5)); return { g: sauvolaBin(prep.bg, nw, nh, 15, 0.34), w: nw, h: nh, mapper: mp, label: 'upscale2·bgsub+s' }; }
+    if (i === 3) return { g: adaptiveMeanBin(up.slice(), nw, nh, 9, 6), w: nw, h: nh, mapper: mp, label: 'upscale2·mean9-6' };
+    if (!prep.sh) prep.sh = sharpenGray(up.slice(), nw, nh);
+    return { g: sauvolaBin(prep.sh, nw, nh, 15, 0.34), w: nw, h: nh, mapper: mp, label: 'upscale2·sharp+s' };
+  }
+  if (label === 'upscale3') {
+    if (w * h * 9 > 10e6) return null;
+    if (i >= 3) return null;
+    if (!prep.up) {
+      const nw = Math.min(4200, w * 3), nh = Math.min(4200, Math.round(h * nw / w));
+      prep.up = scaleGray(g, w, h, nw, nh, 'up3');
+      prep.mp = mkMapper(parent, 0, 0, w / nw, h / nh);
+      prep.nw = nw; prep.nh = nh;
+    }
+    const { up, mp, nw, nh } = prep;
+    if (i === 0) return { g: sauvolaBin(up.slice(), nw, nh, 15, 0.22), w: nw, h: nh, mapper: mp, label: 'upscale3·s15' };
+    if (i === 1) return { g: sauvolaBin(up.slice(), nw, nh, 31, 0.34), w: nw, h: nh, mapper: mp, label: 'upscale3·s31' };
+    return { g: adaptiveMeanBin(up.slice(), nw, nh, 9, 6), w: nw, h: nh, mapper: mp, label: 'upscale3·mean9-6' };
+  }
+  if (label === 'tiles') {
+    if (i >= CFG.tileGrid * CFG.tileGrid) return null;
     const gx = CFG.tileGrid, ow = Math.round(w / gx * CFG.tileOverlap), oh = Math.round(h / gx * CFG.tileOverlap);
     const cw = Math.round(w / gx), chh = Math.round(h / gx);
-    for (let ty = 0; ty < gx; ty++) for (let tx = 0; tx < gx; tx++) {
-      const sx = Math.max(0, tx * cw - ow), sy = Math.max(0, ty * chh - oh);
-      const sw = Math.min(w - sx, cw + ow * 2), sh = Math.min(h - sy, chh + oh * 2);
-      const reg = cropScaleGray(g, w, h, sx, sy, sw, sh, Math.max(180, Math.round(Math.max(sw, sh) * 2)), parent);
-      if (reg) out.push({ g: reg.g, w: reg.w, h: reg.h, mapper: reg.mapper, label: 'tiles·' + tx + ty });
-    }
-  } else if (label === 'burst-avg') {
-    const b = averageBurst();
-    if (b) {
-      out.push({ g: sauvolaBin(b.g.slice(), b.w, b.h, 15, 0.34), w: b.w, h: b.h, mapper: b.mapper, label: 'burst-avg·s15' });
-      out.push({ g: otsuBin(b.g.slice()), w: b.w, h: b.h, mapper: b.mapper, label: 'burst-avg·otsu' });
-    }
+    const ty = Math.floor(i / gx), tx = i % gx;
+    const sx = Math.max(0, tx * cw - ow), sy = Math.max(0, ty * chh - oh);
+    const sw = Math.min(w - sx, cw + ow * 2), sh = Math.min(h - sy, chh + oh * 2);
+    const reg = cropScaleGray(g, w, h, sx, sy, sw, sh, Math.max(180, Math.round(Math.max(sw, sh) * 2)), parent);
+    if (!reg) return null;
+    return { g: reg.g, w: reg.w, h: reg.h, mapper: reg.mapper, label: 'tiles·' + tx + ty };
   }
-  return out;
+  if (label === 'burst-avg') {
+    if (prep.b === undefined) prep.b = averageBurst();
+    const b = prep.b;
+    if (!b || i >= 2) return null;
+    return i === 0
+      ? { g: sauvolaBin(b.g.slice(), b.w, b.h, 15, 0.34), w: b.w, h: b.h, mapper: b.mapper, label: 'burst-avg·s15' }
+      : { g: otsuBin(b.g.slice()), w: b.w, h: b.h, mapper: b.mapper, label: 'burst-avg·otsu' };
+  }
+  return null;
 }
 async function collectBurst() {
   state.burstFrames = [];
@@ -1226,7 +1260,12 @@ async function runHeavyStage(full) {
   }
   for (const t of targets) {
     if (t.w * t.h > 7e6) continue;
-    for (const v of heavyVariants(label, t.g, t.w, t.h, t.mapper || full.mapper)) {
+    const prep = {};
+    for (let i = 0; ; i++) {
+      if (!state.scanning) return null;
+      await yieldUI();
+      const v = heavyVariant(label, t.g, t.w, t.h, t.mapper || full.mapper, i, prep);
+      if (!v) break;
       if (v.w * v.h > 10e6) continue;
       debugShow(v);
       const hit = await decodeGray(v.g, v.w, v.h, v.mapper, v.label);
