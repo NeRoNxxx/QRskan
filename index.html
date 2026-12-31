@@ -418,7 +418,7 @@ Minimum version required to store current data is: `+i+`.
 
 <script type="module">
 /* ============================================================
-   DMS Scanner Pro v0.8 — сканирование повреждённых DataMatrix / QR
+   DMS Scanner Pro v0.9 — сканирование повреждённых DataMatrix / QR
    Конвейер: light-методы → ROI → heavy-методы (Sauvola sweep,
    морфология, CLAHE, локальная нормализация, upscale, тайлы,
    burst-усреднение) → 2 декодера (zxing-wasm + jsQR).
@@ -430,6 +430,7 @@ const CFG = {
   lightInterval: 2,         // лёгкие методы каждые N кадров
   heavyStartFrames: 16,     // кадров без результата до включения heavy
   heavyPerTick: 1,          // heavy-методов за тик
+  heavyBudgetMs: 900,       // макс. время одной heavy-стадии (остальное — следующему тику)
   burstEvery: 5,            // каждые N heavy-циклов — burst-усреднение
   burstLen: 4,              // кадров в burst
   roiRefresh: 12,           // пересчёт ROI каждые N кадров
@@ -1385,7 +1386,25 @@ async function runLightStage(full) {
   }
   return null;
 }
+function updateZoomAnim() {
+  if (state.hwZoom) { stepZoomHardware(); return; }
+  if (Math.abs(state.zoomCurrent - state.zoomTarget) > 0.004) {
+    state.zoomCurrent += (state.zoomTarget - state.zoomCurrent) * 0.14;
+    video.style.transform = 'scale(' + state.zoomCurrent.toFixed(3) + ')';
+  } else if (state.zoomTarget > 1 && state.zoomCurrent !== state.zoomTarget) {
+    state.zoomCurrent = state.zoomTarget;
+    video.style.transform = 'scale(' + state.zoomCurrent.toFixed(3) + ')';
+  }
+}
+let lastOverlayDraw = 0;
+function pumpOverlay() {
+  // оверлей живёт и во время тяжёлой стадии: зум и бокс анимируются на уступках
+  updateZoomAnim();
+  const now = performance.now();
+  if (now - lastOverlayDraw > 90) { lastOverlayDraw = now; drawOverlay(); }
+}
 async function runHeavyStage(full) {
+  const t0 = performance.now();
   const label = heavyOrder[state.heavyCursor % heavyOrder.length];
   state.heavyCursor++;
   const targets = [];
@@ -1404,6 +1423,8 @@ async function runHeavyStage(full) {
     for (let i = 0; ; i++) {
       if (!state.scanning) return null;
       await yieldUI();
+      if (performance.now() - t0 > CFG.heavyBudgetMs) return null; // бюджет исчерпан — продолжим на следующем тике
+      pumpOverlay();
       const v = heavyVariant(label, t.g, t.w, t.h, t.mapper || full.mapper, i, prep);
       if (!v) break;
       if (v.w * v.h > 10e6) continue;
@@ -1438,15 +1459,8 @@ async function runTick() {
   state.decoding = true;
   try {
     state.frameCounter++;
-    if (!state.hwZoom && Math.abs(state.zoomCurrent - state.zoomTarget) > 0.004) {
-      state.zoomCurrent += (state.zoomTarget - state.zoomCurrent) * 0.14;
-      video.style.transform = 'scale(' + state.zoomCurrent.toFixed(3) + ')';
-    } else if (!state.hwZoom && state.zoomTarget > 1 && state.zoomCurrent !== state.zoomTarget) {
-      state.zoomCurrent = state.zoomTarget;
-      video.style.transform = 'scale(' + state.zoomCurrent.toFixed(3) + ')';
-    }
+    updateZoomAnim();
     updateFps();
-    stepZoomHardware();
     if (video.readyState < 2) return;
     const full = grabGray();
     if (state.frameCounter % 8 === 0) {
