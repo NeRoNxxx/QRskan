@@ -444,7 +444,8 @@ const CFG = {
   burstEvery: 5,            // каждые N heavy-циклов — burst-усреднение
   burstLen: 4,              // кадров в burst
   roiRefresh: 12,           // пересчёт ROI каждые N кадров
-  roiMinSide: 60,           // мин. размер региона
+  roiMinSide: 60,           // мин. размер региона кропа (capture px)
+  roiMinTiny: 12,           // мин. размер ROI в tiny-координатах (~7.5% ширины кадра)
   roiDensityThr: 0.16,      // порог плотности переходов
   tileGrid: 3,              // тайлы по стороне
   tileOverlap: 0.25,
@@ -505,14 +506,16 @@ function loadScript(src) {
   return new Promise((res, rej) => {
     const s = document.createElement('script');
     s.src = src; s.async = true;
-    s.onload = () => res(src);
-    s.onerror = () => rej(new Error('fail ' + src));
+    const to = setTimeout(() => done(false), (typeof window !== 'undefined' && window.__SCRIPT_TMO) || 8000);
+    const done = ok => { clearTimeout(to); try { s.remove(); } catch (e) {} ok ? res(src) : rej(new Error('fail ' + src)); };
+    s.onload = () => done(true);
+    s.onerror = () => done(false);
     document.head.appendChild(s);
   });
 }
 async function loadFirst(urls, check) {
   for (const u of urls) {
-    try { await loadScript(u); if (check()) return u; } catch (e) {}
+    try { if (check()) return u; await loadScript(u); if (check()) return u; } catch (e) {}
   }
   return null;
 }
@@ -654,7 +657,7 @@ function bgSubtract(g, w, h, win) {
       const x0 = Math.max(0, x - r), x1 = Math.min(w - 1, x + r);
       const area = (y1 - y0 + 1) * (x1 - x0 + 1);
       const a = y0 * W + x0, b = y0 * W + x1 + 1, c = (y1 + 1) * W + x0, d2 = (y1 + 1) * W + x1 + 1;
-      const mean = (sum[d2] - sum[b] - sum[c] + sum[a]) / area;
+      const mean = (ii[d2] - ii[b] - ii[c] + ii[a]) / area;
       let v = 128 + (g[y * w + x] - mean) * 1.6;
       out[y * w + x] = v < 0 ? 0 : v > 255 ? 255 : v | 0;
     }
@@ -841,21 +844,24 @@ function detectROI(tg, tw2, th2) {
     for (let dy = 0; dy < 3; dy++) for (let dx = 0; dx < 3; dx++) s += density[(cy + dy) * cw + cx + dx];
     if (s > best) { best = s; bx = cx; by = cy; }
   }
-  if (best <= 0.3) return null;
+  if (best <= 0.8) return null;
   const colAvg = (cx, ya, yb) => { let s = 0; for (let cy = ya; cy < yb; cy++) s += density[cy * cw + cx]; return s / (yb - ya); };
   const rowAvg = (cy, xa, xb) => { let s = 0; for (let cx = xa; cx < xb; cx++) s += density[cy * cw + cx]; return s / (xb - xa); };
-  const thr = (best / 9) * 0.55;
+  const thr = (best / 9) * 0.75;
   let x0 = bx, y0 = by, x1 = bx + 3, y1 = by + 3;
-  for (let pass = 0; pass < 3; pass++) {
-    if (x0 > 0 && colAvg(x0 - 1, y0, y1) > thr) x0--;
-    if (x1 < cw && colAvg(x1, y0, y1) > thr) x1++;
-    if (y0 > 0 && rowAvg(y0 - 1, x0, x1) > thr) y0--;
-    if (y1 < ch && rowAvg(y1, x0, x1) > thr) y1++;
+  const maxSpan = Math.round(Math.max(cw, ch) * 0.62);
+  for (let pass = 0; pass < 10; pass++) {
+    let moved = 0;
+    if (x1 - x0 < maxSpan && x0 > 0 && colAvg(x0 - 1, y0, y1) > thr) { x0--; moved++; }
+    if (x1 - x0 < maxSpan && x1 < cw && colAvg(x1, y0, y1) > thr) { x1++; moved++; }
+    if (y1 - y0 < maxSpan && y0 > 0 && rowAvg(y0 - 1, x0, x1) > thr) { y0--; moved++; }
+    if (y1 - y0 < maxSpan && y1 < ch && rowAvg(y1, x0, x1) > thr) { y1++; moved++; }
+    if (!moved) break;
   }
   const pad = cell;
   const tx0 = Math.max(0, x0 * cell - pad), ty0 = Math.max(0, y0 * cell - pad);
   const tx1 = Math.min(tw2, x1 * cell + pad), ty1 = Math.min(th2, y1 * cell + pad);
-  if (tx1 - tx0 < CFG.roiMinSide || ty1 - ty0 < CFG.roiMinSide) return null;
+  if (tx1 - tx0 < CFG.roiMinTiny || ty1 - ty0 < CFG.roiMinTiny) return null;
   return { x: tx0, y: ty0, w: tx1 - tx0, h: ty1 - ty0 };
 }
 
@@ -880,9 +886,11 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 /* ---------- декодеры ---------- */
 let zxingRead = null;
 async function initZxing() {
+  const impTmo = (typeof window !== 'undefined' && window.__IMP_TMO) || 12000;
+  const withTimeout = (p, ms) => Promise.race([p, new Promise((_, rj) => setTimeout(() => rj(new Error('import timeout')), ms))]);
   for (const u of CDN.zxing) {
     try {
-      const m = await import(u);
+      const m = await withTimeout(import(u), impTmo);
       if (m && m.readBarcodesFromImageData) { zxingRead = m.readBarcodesFromImageData; return true; }
     } catch (e) {}
   }
@@ -1170,11 +1178,12 @@ function heavyVariants(label, g, w, h, parent) {
 }
 async function collectBurst() {
   state.burstFrames = [];
+  const c = cropRect();
+  state.burstCrop = c;
   for (let i = 0; i < CFG.burstLen; i++) {
     if (!state.scanning) return;
     await sleep(45);
     if (!state.scanning) return;
-    const c = cropRect();
     captureCtx.drawImage(video, c.sx, c.sy, c.sw, c.sh, 0, 0, capW, capH);
     const id = captureCtx.getImageData(0, 0, capW, capH);
     state.burstFrames.push(toGray(id, new Uint8Array(capW * capH)));
@@ -1187,7 +1196,7 @@ function averageBurst() {
   for (const f of state.burstFrames) for (let i = 0; i < len; i++) acc[i] += f[i];
   const g = ensureBuf('burstAvg', len, Uint8Array);
   for (let i = 0; i < len; i++) g[i] = (acc[i] / n + 0.5) | 0;
-  return { g, w: capW, h: capH, mapper: baseMapper(cropRect()) };
+  return { g, w: capW, h: capH, mapper: baseMapper(state.burstCrop || cropRect()) };
 }
 
 /* ---------- стадии распознавания ---------- */
@@ -1240,6 +1249,17 @@ function scanLoop() {
   requestAnimationFrame(scanLoop);
   if (state.decoding) return;
   runTick();
+}
+let successAnimRaf = 0;
+function drawSuccessFrames() {
+  if (successAnimRaf) cancelAnimationFrame(successAnimRaf);
+  const tick = () => {
+    if (!successShape) return;
+    if (performance.now() - successTime > 2600) { clearOverlay(); return; }
+    drawOverlay();
+    successAnimRaf = requestAnimationFrame(tick);
+  };
+  tick();
 }
 async function runTick() {
   state.decoding = true;
@@ -1340,8 +1360,8 @@ function maybeAutoZoom() {
   const f = Math.max(vr.w, vr.h) / Math.max(vw, vh);
   const zMax = state.hwZoom ? state.hwZoom.max : 3.2;
   let zt = state.zoomTarget;
-  if (f < 0.30) zt = Math.min(zMax, Math.max(zt, Math.min(1.9, Math.sqrt(0.45 / f))));
-  else if (f > 0.85) zt = Math.max(1, zt * 0.7);
+  if (f < 0.34) zt = Math.min(zMax, Math.max(zt, Math.min(1.9, Math.sqrt(0.45 / f))));
+  else if (f > 0.80) zt = Math.max(1, zt * 0.7);
   else return;
   if (Math.abs(zt - state.zoomTarget) < 0.06) return;
   state.zoomTarget = zt;
@@ -1367,6 +1387,7 @@ async function startScanning() {
     state.hwZoom = caps && caps.zoom ? { min: caps.zoom.min || 1, max: caps.zoom.max || 3.2 } : null;
     if (state.hwZoom) setZoomHardware(1);
     state.scanning = true;
+    $('btnStopHeavy').disabled = false;
     $('btnStart').textContent = 'Стоп';
     $('btnStart').classList.remove('primary');
     $('camPlaceholder').style.display = 'none';
@@ -1405,11 +1426,12 @@ function stopScanning(keepStatus) {
   video.srcObject = null;
   video.style.transform = '';
   state.zoomCurrent = 1; state.zoomTarget = 1;
-  clearOverlay();
+  if (successShape) drawSuccessFrames(); else clearOverlay();
   if (!keepStatus) setStatus('', '');
   if (!keepStatus) $('camPlaceholder').style.display = 'flex';
   resetStartButton();
   $('btnTorch').disabled = true;
+  $('btnStopHeavy').disabled = true;
   updateHud();
   $('chipFps').innerHTML = '<b>—</b> FPS';
 }
@@ -1478,7 +1500,8 @@ function handleScanResult(hit) {
   const raw = hit.text;
   const fmt = hit.format || 'Unknown';
   const gs1 = isGS1Text(raw);
-  const shown = displayScanText(raw);
+  const shown = displayScanText(stripSymbologyPrefix(raw));
+  state.lastRaw = raw; state.lastResult = shown;
   $('scanBadges').innerHTML =
     (gs1 ? '<span class="badge gs1">GS1</span>' : '') +
     '<span class="badge fmt">' + escapeHtml(fmt) + '</span>' +
@@ -1511,7 +1534,11 @@ function useScannedText(text) {
 /* ---------- модалка результата ---------- */
 const modal = $('scanModal');
 function openScanModal() { modal.classList.add('open'); }
-function closeScanModal() { modal.classList.remove('open'); clearOverlay(); successShape = null; successTime = 0; animBox.a = 0; }
+function closeScanModal() {
+  modal.classList.remove('open');
+  if (successAnimRaf) { cancelAnimationFrame(successAnimRaf); successAnimRaf = 0; }
+  clearOverlay(); successShape = null; successTime = 0; animBox.a = 0;
+}
 modal.addEventListener('mousedown', e => { if (e.target === modal) closeScanModal(); });
 document.addEventListener('keydown', e => {
   if (!modal.classList.contains('open')) return;
@@ -1602,6 +1629,7 @@ async function processPhotoFile(file) {
   if (state.photoBusy) return;
   state.photoBusy = true;
   state.photoAbort = false;
+  $('btnStopHeavy').disabled = false;
   try {
     const img = await new Promise((res, rej) => {
       const i = new Image();
@@ -1658,6 +1686,7 @@ async function processPhotoFile(file) {
     showErr('Ошибка обработки фото', (e && e.message) || String(e));
   } finally {
     state.photoBusy = false;
+    $('btnStopHeavy').disabled = true;
     setPhotoProgress(0, false);
   }
 }
@@ -1728,16 +1757,22 @@ async function init() {
   $('btnStart').disabled = true;
   setStatus('Загрузка библиотек…', 'work');
   qrcodeLib = window.QRCode || null;
-  const [zxOk, jsOk] = await Promise.all([
-    initZxing(),
-    loadFirst(CDN.jsqr, () => !!window.jsQR).then(ok => !!ok),
-  ]);
-  jsQRReady = jsOk;
-  if (!zxOk) {
-    showErr('zxing-wasm не загрузился',
-      'Не удалось подключить основной декодер. Проверьте интернет или откройте приложение по HTTPS. QR-коды всё ещё доступны через резервный декодер jsQR.');
+  let zxOk = false, jsOk = false;
+  try {
+    [zxOk, jsOk] = await Promise.all([
+      initZxing().catch(() => false),
+      loadFirst(CDN.jsqr, () => !!window.jsQR).then(ok => !!ok).catch(() => false),
+    ]);
+  } catch (e) { /* сеть недоступна — работаем на резервном декодере */ }
+  jsQRReady = !!jsOk;
+  if (!zxOk && !jsOk) {
+    showErr('Декодеры не загрузились',
+      'Не удалось подключить библиотеки распознавания. Проверьте интернет и откройте приложение по HTTPS. Генератор QR работает офлайн.');
+  } else if (!zxOk) {
+    setStatus('Готов к сканированию (резервный декодер)', 'search');
+  } else {
+    setStatus('Готов к сканированию', 'search');
   }
-  setStatus('Готов к сканированию', 'search');
   $('btnStart').disabled = false;
   renderHistory();
 }
