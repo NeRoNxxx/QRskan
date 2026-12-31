@@ -429,7 +429,7 @@ Minimum version required to store current data is: `+i+`.
 
 <script type="module">
 /* ============================================================
-   DMS Scanner Pro v0.2 — сканирование повреждённых DataMatrix / QR
+   DMS Scanner Pro v0.3 — сканирование повреждённых DataMatrix / QR
    Конвейер: light-методы → ROI → heavy-методы (Sauvola sweep,
    морфология, CLAHE, локальная нормализация, upscale, тайлы,
    burst-усреднение) → 2 декодера (zxing-wasm + jsQR).
@@ -1387,6 +1387,8 @@ function maybeAutoZoom() {
 async function startScanning() {
   try {
     setStatus('Запуск камеры…', 'work');
+    if (successStopTimer) { clearTimeout(successStopTimer); successStopTimer = 0; }
+    if (state.stream) { try { state.stream.getTracks().forEach(t => t.stop()); } catch (e) {} state.stream = null; }
     const stream = await navigator.mediaDevices.getUserMedia({
       video: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 } },
       audio: false,
@@ -1432,7 +1434,30 @@ function resetStartButton() {
   $('btnStart').textContent = 'Старт сканирования';
   $('btnStart').classList.add('primary');
 }
-function stopScanning(keepStatus) {
+let successStopTimer = 0;
+function stopScanning(keepStatus, keepVideo) {
+  state.scanning = false;
+  if (keepVideo && successShape) {
+    // кадр с кодом остаётся замороженным под зелёной рамкой; камера гаснет чуть позже
+    try { video.pause(); } catch (e) {}
+    if (successStopTimer) clearTimeout(successStopTimer);
+    successStopTimer = setTimeout(() => {
+      successStopTimer = 0;
+      if (state.scanning) return;
+      finishStop(false, true);
+    }, 2700);
+    drawSuccessFrames();
+    resetStartButton();
+    $('btnTorch').disabled = true;
+    $('btnStopHeavy').disabled = true;
+    updateHud();
+    $('chipFps').innerHTML = '<b>—</b> FPS';
+    return;
+  }
+  finishStop(keepStatus, false);
+}
+function finishStop(keepStatus, fromFrozen) {
+  if (successStopTimer) { clearTimeout(successStopTimer); successStopTimer = 0; }
   state.scanning = false;
   if (state.stream) {
     if (state.torchOn) { setTorch(false, true).catch(() => {}); }
@@ -1440,7 +1465,7 @@ function stopScanning(keepStatus) {
     state.stream = null;
   }
   video.srcObject = null;
-  if (successShape) {
+  if (successShape && !fromFrozen) {
     // во время зелёной анимации не сбрасываем зум — иначе рамка перелетает по кадру
     setTimeout(() => {
       if (state.scanning) return;
@@ -1452,6 +1477,7 @@ function stopScanning(keepStatus) {
     video.style.transform = '';
     state.zoomCurrent = 1; state.zoomTarget = 1;
   }
+  if (fromFrozen) { successShape = null; successTime = 0; }
   if (successShape) drawSuccessFrames(); else clearOverlay();
   if (!keepStatus) setStatus('', '');
   if (!keepStatus) $('camPlaceholder').style.display = 'flex';
@@ -1521,7 +1547,7 @@ function onSuccess(hit) {
     animBox.x = tb.x; animBox.y = tb.y; animBox.w = tb.w; animBox.h = tb.h; animBox.a = 1;
     drawOverlay();
   }
-  stopScanning(true);
+  stopScanning(true, true);
   setTimeout(() => {
     handleScanResult(hit);
     successLatch = false;
@@ -1569,6 +1595,7 @@ function closeScanModal() {
   modal.classList.remove('open');
   if (successAnimRaf) { cancelAnimationFrame(successAnimRaf); successAnimRaf = 0; }
   clearOverlay(); successShape = null; successTime = 0; animBox.a = 0;
+  if (successStopTimer) finishStop(false, true);
   if (!state.scanning) {
     state.zoomCurrent = 1; state.zoomTarget = 1;
     video.style.transform = '';
