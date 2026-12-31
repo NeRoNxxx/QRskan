@@ -418,7 +418,7 @@ Minimum version required to store current data is: `+i+`.
 
 <script type="module">
 /* ============================================================
-   DMS Scanner Pro v1.0 — сканирование повреждённых DataMatrix / QR
+   DMS Scanner Pro v1.1 — сканирование повреждённых DataMatrix / QR
    Конвейер: light-методы → ROI → heavy-методы (Sauvola sweep,
    морфология, CLAHE, локальная нормализация, upscale, тайлы,
    burst-усреднение) → 2 декодера (zxing-wasm + jsQR).
@@ -815,7 +815,81 @@ function cropScaleGray(g, w, h, sx, sy, sw, sh, targetSide, parent) {
 function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
 
 /* ---------- детектор ROI: плотность переходов + доля тёмного ~45% ---------- */
+function blobComponents(mask, tw, th) {
+  const seen = new Uint8Array(tw * th);
+  const stack = [];
+  let best = null;
+  for (let si = 0; si < mask.length; si++) {
+    if (!mask[si] || seen[si]) continue;
+    stack.length = 0; stack.push(si); seen[si] = 1;
+    let area = 0, x0 = 1e9, x1 = -1, y0 = 1e9, y1 = -1;
+    while (stack.length) {
+      const i = stack.pop(); area++;
+      const x = i % tw, y = (i / tw) | 0;
+      if (x < x0) x0 = x; if (x > x1) x1 = x;
+      if (y < y0) y0 = y; if (y > y1) y1 = y;
+      if (x > 0 && mask[i - 1] && !seen[i - 1]) { seen[i - 1] = 1; stack.push(i - 1); }
+      if (x < tw - 1 && mask[i + 1] && !seen[i + 1]) { seen[i + 1] = 1; stack.push(i + 1); }
+      if (y > 0 && mask[i - tw] && !seen[i - tw]) { seen[i - tw] = 1; stack.push(i - tw); }
+      if (y < th - 1 && mask[i + tw] && !seen[i + tw]) { seen[i + tw] = 1; stack.push(i + tw); }
+    }
+    const w = x1 - x0 + 1, h = y1 - y0 + 1;
+    const fill = area / (w * h);
+    const aspect = w / h;
+    if (area >= 200 && w >= 8 && h >= 8 && w <= tw * 0.75 && h <= th * 0.9 && fill >= 0.45 && aspect >= 0.4 && aspect <= 2.5) {
+      if (!best || area > best.area) best = { x: x0, y: y0, w, h, fill, area };
+    }
+  }
+  return best;
+}
+function brightBlobROI(tg, tw, th) {
+  // наклейка кода — крупный связный светлый блоб; работает и на выцветших кодах,
+  // где плотностная метрика еле ползёт. Двойное открытие (эрозия 2 + дилатация 2)
+  // снимает зерно фактуры: структуры тоньше 3 px вымирают, наклейка выживает
+  const thr = 175, n = tw * th;
+  const mask = new Uint8Array(n);
+  for (let i = 0; i < n; i++) mask[i] = tg[i] > thr ? 1 : 0;
+  let cur = mask;
+  for (let it = 0; it < 2; it++) {
+    const er = new Uint8Array(n);
+    for (let y = 0; y < th; y++) for (let x = 0; x < tw; x++) {
+      const i = y * tw + x;
+      if (!cur[i]) continue;
+      if (x > 0 && !cur[i - 1]) continue;
+      if (x < tw - 1 && !cur[i + 1]) continue;
+      if (y > 0 && !cur[i - tw]) continue;
+      if (y < th - 1 && !cur[i + tw]) continue;
+      er[i] = 1;
+    }
+    cur = er;
+  }
+  for (let it = 0; it < 2; it++) {
+    const op = new Uint8Array(n);
+    for (let y = 0; y < th; y++) for (let x = 0; x < tw; x++) {
+      const i = y * tw + x;
+      if (cur[i]) { op[i] = 1; continue; }
+      if ((x > 0 && cur[i - 1]) || (x < tw - 1 && cur[i + 1]) || (y > 0 && cur[i - tw]) || (y < th - 1 && cur[i + tw])) op[i] = 1;
+    }
+    cur = op;
+  }
+  let best = blobComponents(cur, tw, th);
+  if (!best) return null;
+  // проверка модульности: внутри блоба должны быть переходы яркости (модули кода),
+  // иначе это гладкий блик или стена
+  let trans = 0, cnt = 0;
+  const mx0 = Math.min(tw - 1, best.x + 6), mx1 = Math.min(tw, best.x + best.w - 6);
+  const my0 = Math.min(th - 1, best.y + 6), my1 = Math.min(th, best.y + best.h - 6);
+  for (let y = my0; y < my1; y++) for (let x = mx0; x < mx1; x++) {
+    const i = y * tw + x;
+    if (x + 2 < tw && Math.abs(tg[i + 2] - tg[i]) > 48) trans++;
+    cnt++;
+  }
+  if (cnt < 64 || trans / cnt < 0.05) return null;
+  return best;
+}
 function detectROI(tg, tw2, th2) {
+  const blob = brightBlobROI(tg, tw2, th2);
+  if (blob) return { x: blob.x, y: blob.y, w: blob.w, h: blob.h, score: 0.5 };
   const cell = 8;
   const cw = Math.floor(tw2 / cell), ch = Math.floor(th2 / cell);
   if (cw < 3 || ch < 3) return null;
@@ -1505,8 +1579,10 @@ async function runTick() {
       const tiny = makeTiny(full);
       let r = detectROI(tiny.g, tiny.w, tiny.h);
       const prevRoi = state.roiCache;
-      if (r && prevRoi && prevRoi.score != null) {
-        // удержание: резкий прыжок ROI принимаем, только если новое пятно заметно плотнее
+      if (r && prevRoi && prevRoi.score != null && r.score < 0.4) {
+        // плотностной кандидат: принимаем свободно только рядом с прежним ROI,
+        // резкий прыжок — лишь если пятно заметно плотнее. Блоб-результаты (score >= 0.4)
+        // принимаются всегда: наклейка надёжна и двигается вместе с кодом
         const kx = full.w / tiny.w, ky = full.h / tiny.h;
         const dx = (r.x + r.w / 2) * kx - (prevRoi.x + prevRoi.w / 2);
         const dy = (r.y + r.h / 2) * ky - (prevRoi.y + prevRoi.h / 2);
