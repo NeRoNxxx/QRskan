@@ -1,1317 +1,1627 @@
 <!DOCTYPE html>
 <html lang="ru">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>QR-Инструменты</title>
-    <style>
-        * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
-
-        body {
-            font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
-            background: #0f0f1a;
-            color: #e8e8f0;
-            min-height: 100vh;
-            display: flex;
-            justify-content: center;
-            align-items: flex-start;
-            padding: 20px;
-        }
-
-        .app {
-            width: 100%;
-            max-width: 500px;
-            background: #1a1a2e;
-            border-radius: 28px;
-            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5);
-            overflow: hidden;
-            border: 1px solid rgba(255, 255, 255, 0.06);
-        }
-
-        .app-header {
-            padding: 24px 24px 16px;
-            text-align: center;
-            background: linear-gradient(180deg, #1e1e38 0%, #1a1a2e 100%);
-        }
-
-        .app-header h1 {
-            font-size: 1.5rem;
-            font-weight: 700;
-            letter-spacing: -0.5px;
-            background: linear-gradient(135deg, #6c63ff, #a78bfa);
-            -webkit-background-clip: text;
-            -webkit-text-fill-color: transparent;
-            background-clip: text;
-        }
-
-        .app-header p { font-size: 0.8rem; color: #6c6c8a; margin-top: 4px; }
-
-        .tabs {
-            display: flex;
-            margin: 0 16px;
-            background: #12121f;
-            border-radius: 14px;
-            padding: 4px;
-            gap: 4px;
-        }
-
-        .tab-btn {
-            flex: 1;
-            padding: 10px 8px;
-            border: none;
-            background: transparent;
-            color: #6c6c8a;
-            font-size: 0.85rem;
-            font-weight: 600;
-            cursor: pointer;
-            border-radius: 11px;
-            transition: all 0.25s ease;
-        }
-
-        .tab-btn.active {
-            background: #2a2a45;
-            color: #a78bfa;
-            box-shadow: 0 2px 8px rgba(108, 99, 255, 0.2);
-        }
-
-        .tab-content { display: none; padding: 20px 20px 24px; }
-        .tab-content.active { display: block; }
-
-        /* ===== СКАНЕР ===== */
-        #reader {
-            width: 100%;
-            height: 55vh;
-            min-height: 300px;
-            max-height: 520px;
-            border-radius: 18px;
-            overflow: hidden;
-            margin-bottom: 14px;
-            background: #0a0a14;
-            position: relative;
-        }
-
-        #reader video {
-            border-radius: 18px;
-            object-fit: cover;
-            width: 100%;
-            height: 100%;
-            display: block;
-        }
-
-        .scanner-controls { display: flex; gap: 10px; margin-bottom: 14px; flex-wrap: wrap; }
-
-        .scanner-controls button {
-            flex: 1;
-            min-width: 120px;
-            padding: 12px 16px;
-            border: none;
-            border-radius: 14px;
-            font-size: 0.9rem;
-            font-weight: 600;
-            cursor: pointer;
-            transition: all 0.2s ease;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            gap: 6px;
-        }
-
-        .btn-start {
-            background: linear-gradient(135deg, #6c63ff, #8b7cf6);
-            color: #fff;
-            box-shadow: 0 4px 16px rgba(108, 99, 255, 0.35);
-        }
-
-        .btn-start:active { transform: scale(0.97); }
-        .btn-start:disabled { opacity: 0.5; pointer-events: none; }
-        .btn-start.is-scanning {
-            background: linear-gradient(135deg, #dc3545, #ff5c6c);
-            box-shadow: 0 4px 16px rgba(220, 53, 69, 0.35);
-        }
-
-        .btn-file { background: #2a2a45; color: #c8c8e0; }
-        .btn-file:active { transform: scale(0.97); }
-
-        .btn-torch {
-            background: #2a2a45;
-            color: #f0c040;
-            flex: 0 0 auto;
-            min-width: 52px;
-            padding: 12px;
-        }
-
-        .btn-torch.active {
-            background: #f0c040;
-            color: #1a1a2e;
-            box-shadow: 0 4px 16px rgba(240, 192, 64, 0.4);
-        }
-
-        .btn-torch:disabled { opacity: 0.35; pointer-events: none; }
-
-        .error-box {
-            padding: 16px;
-            background: #2a1520;
-            border: 1px solid #dc3545;
-            border-radius: 14px;
-            margin-top: 12px;
-            font-size: 0.85rem;
-            line-height: 1.5;
-        }
-
-        .error-box h3 { color: #ff5c6c; font-size: 0.95rem; margin-bottom: 8px; }
-        .error-box p { margin-bottom: 6px; color: #c8c8e0; }
-        .error-box details {
-            margin-top: 10px;
-            padding-top: 10px;
-            border-top: 1px solid rgba(255, 255, 255, 0.1);
-        }
-        .error-box summary { cursor: pointer; color: #6c63ff; user-select: none; font-weight: 600; }
-        .error-box pre {
-            margin-top: 8px;
-            padding: 10px;
-            background: #0a0a14;
-            border-radius: 8px;
-            font-size: 0.72rem;
-            color: #a0a0c0;
-            white-space: pre-wrap;
-            word-break: break-all;
-            font-family: 'Courier New', monospace;
-            max-height: 300px;
-            overflow-y: auto;
-        }
-
-        /* ===== МОДАЛКА ===== */
-        .scan-modal-overlay {
-            position: fixed;
-            inset: 0;
-            background: rgba(0, 0, 0, 0.75);
-            -webkit-backdrop-filter: blur(6px);
-            backdrop-filter: blur(6px);
-            display: none;
-            align-items: center;
-            justify-content: center;
-            z-index: 900;
-            padding: 20px;
-            animation: fadeIn 0.2s ease;
-            overscroll-behavior: contain;
-        }
-
-        .scan-modal-overlay.show { display: flex; }
-
-        @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
-        @keyframes slideUp { from { transform: translateY(20px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
-
-        .scan-modal {
-            background: #1a1a2e;
-            border-radius: 20px;
-            max-width: 480px;
-            width: 100%;
-            max-height: 85vh;
-            overflow-y: auto;
-            overscroll-behavior: contain;
-            padding: 20px;
-            border: 1px solid rgba(108, 99, 255, 0.25);
-            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.7);
-            animation: slideUp 0.25s ease;
-        }
-
-        .scan-modal-header {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            margin-bottom: 14px;
-            gap: 10px;
-        }
-
-        .scan-modal-header h2 {
-            font-size: 1.05rem;
-            color: #a78bfa;
-            font-weight: 700;
-            display: flex;
-            align-items: center;
-            gap: 8px;
-        }
-
-        .scan-modal-close {
-            width: 34px;
-            height: 34px;
-            min-width: 34px;
-            border-radius: 50%;
-            background: #2a2a45;
-            color: #c8c8e0;
-            border: none;
-            font-size: 1.15rem;
-            font-weight: 700;
-            cursor: pointer;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            transition: 0.2s;
-            line-height: 1;
-        }
-
-        .scan-modal-close:hover { background: #3a3a55; color: #fff; }
-        .scan-modal-close:active { transform: scale(0.92); }
-
-        .scan-modal-body {
-            font-size: 0.9rem;
-            line-height: 1.5;
-            word-break: break-all;
-            color: #e8e8f0;
-        }
-
-        .scan-modal-body strong { color: #a78bfa; }
-
-        .scan-modal-actions {
-            display: flex;
-            gap: 8px;
-            flex-wrap: wrap;
-            margin-top: 16px;
-            padding-top: 16px;
-            border-top: 1px solid rgba(255, 255, 255, 0.08);
-        }
-
-        .scan-modal-actions button {
-            flex: 1;
-            min-width: 110px;
-            padding: 11px 16px;
-            border: none;
-            border-radius: 12px;
-            font-size: 0.85rem;
-            font-weight: 600;
-            cursor: pointer;
-            transition: 0.2s;
-        }
-
-        .btn-regen { background: #6c63ff; color: #fff; }
-        .btn-regen:hover { background: #5750d6; }
-        .btn-gs1 { background: #8b5cf6; color: #fff; }
-        .btn-gs1:hover { background: #7c3aed; }
-        .btn-share { background: #17a2b8; color: #fff; }
-        .btn-share:hover { background: #138496; }
-
-        .gs1-badge {
-            display: inline-block;
-            background: linear-gradient(135deg, #8b5cf6, #a78bfa);
-            color: #fff;
-            font-size: 0.65rem;
-            padding: 2px 8px;
-            border-radius: 6px;
-            font-weight: 700;
-            letter-spacing: 0.5px;
-            margin-right: 6px;
-            vertical-align: middle;
-        }
-
-        .raw-details { margin-top: 10px; font-size: 0.78rem; }
-        .raw-details summary { cursor: pointer; color: #6c63ff; user-select: none; }
-        .raw-details code {
-            display: block;
-            padding: 8px 10px;
-            background: #0a0a14;
-            border-radius: 8px;
-            margin-top: 6px;
-            word-break: break-all;
-            font-family: 'Courier New', monospace;
-            font-size: 0.72rem;
-            color: #c8c8e0;
-        }
-
-        /* ===== ГЕНЕРАТОР ===== */
-        .gen-input-group { display: flex; gap: 10px; margin-bottom: 12px; }
-
-        #qr-text {
-            flex: 1;
-            padding: 14px 16px;
-            border: 1px solid #2a2a45;
-            border-radius: 14px;
-            font-size: 0.9rem;
-            background: #12121f;
-            color: #e8e8f0;
-            outline: none;
-            transition: border-color 0.2s;
-        }
-
-        #qr-text:focus { border-color: #6c63ff; }
-        #qr-text::placeholder { color: #5a5a7a; }
-
-        .btn-generate {
-            padding: 14px 20px;
-            border: none;
-            border-radius: 14px;
-            background: linear-gradient(135deg, #6c63ff, #8b7cf6);
-            color: #fff;
-            font-size: 0.9rem;
-            font-weight: 600;
-            cursor: pointer;
-            box-shadow: 0 4px 16px rgba(108, 99, 255, 0.3);
-            transition: 0.2s;
-            white-space: nowrap;
-        }
-
-        .btn-generate:active { transform: scale(0.97); }
-        .btn-generate:disabled { opacity: 0.5; pointer-events: none; }
-
-        .gen-options { margin-bottom: 16px; font-size: 0.85rem; }
-        .gen-options label { display: flex; align-items: center; gap: 8px; cursor: pointer; user-select: none; color: #a0a0c0; }
-        .gen-options input[type="checkbox"] { width: 18px; height: 18px; accent-color: #6c63ff; cursor: pointer; }
-        .gen-options .hint { display: block; color: #5a5a7a; font-size: 0.72rem; margin-top: 4px; margin-left: 26px; }
-
-        #qr-canvas-container {
-            display: flex;
-            justify-content: center;
-            margin: 16px 0;
-            min-height: 180px;
-            align-items: center;
-        }
-
-        #qr-canvas-container canvas,
-        #qr-canvas-container img {
-            max-width: 100%;
-            height: auto;
-            border-radius: 14px;
-            box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
-        }
-
-        .qr-actions { display: flex; justify-content: center; gap: 10px; margin-bottom: 14px; flex-wrap: wrap; }
-
-        .qr-actions button {
-            padding: 10px 18px;
-            border: none;
-            border-radius: 12px;
-            font-size: 0.85rem;
-            font-weight: 600;
-            cursor: pointer;
-            transition: 0.2s;
-        }
-
-        #share-qr-btn { background: #17a2b8; color: #fff; }
-        #download-qr-btn { background: #2a2a45; color: #c8c8e0; }
-
-        .gen-result {
-            padding: 14px 16px;
-            background: #12121f;
-            border-radius: 14px;
-            margin-top: 12px;
-            font-size: 0.88rem;
-            line-height: 1.5;
-            word-break: break-all;
-            border: 1px solid rgba(108, 99, 255, 0.15);
-        }
-
-        .gen-result strong { color: #a78bfa; }
-
-        /* ===== ИСТОРИЯ ===== */
-        .history-header { display: flex; justify-content: flex-end; margin-bottom: 12px; }
-
-        .btn-clear-all {
-            padding: 8px 14px;
-            border: 1px solid rgba(220, 53, 69, 0.4);
-            border-radius: 10px;
-            background: transparent;
-            color: #ff5c6c;
-            font-size: 0.8rem;
-            font-weight: 600;
-            cursor: pointer;
-            transition: 0.2s;
-            display: flex;
-            align-items: center;
-            gap: 6px;
-        }
-
-        .btn-clear-all:hover { background: rgba(220, 53, 69, 0.15); border-color: #dc3545; }
-        .btn-clear-all:active { transform: scale(0.97); }
-
-        #history-list { list-style: none; }
-
-        #history-list li {
-            background: #12121f;
-            padding: 14px 16px;
-            border-radius: 14px;
-            margin-bottom: 8px;
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            font-size: 0.85rem;
-            word-break: break-all;
-            border: 1px solid rgba(255, 255, 255, 0.04);
-            gap: 12px;
-        }
-
-        .history-labels { display: flex; gap: 4px; flex-shrink: 0; }
-        .history-item-text { flex: 1; color: #c8c8e0; min-width: 0; }
-
-        .history-actions {
-            display: flex;
-            gap: 14px;
-            flex-shrink: 0;
-            margin-left: 12px;
-            padding-left: 12px;
-            border-left: 1px solid rgba(255, 255, 255, 0.08);
-        }
-
-        .history-item-type {
-            font-size: 0.65rem;
-            padding: 2px 7px;
-            border-radius: 5px;
-            color: #fff;
-            text-transform: uppercase;
-            font-weight: 700;
-            white-space: nowrap;
-        }
-
-        .type-scan { background: #28a745; }
-        .type-generate { background: #fd7e14; }
-        .type-gs1 { background: #8b5cf6; }
-
-        .delete-btn, .regen-btn {
-            padding: 6px 10px;
-            font-size: 0.75rem;
-            border-radius: 7px;
-            border: none;
-            cursor: pointer;
-            transition: 0.2s;
-            font-weight: 700;
-        }
-
-        .delete-btn { background: #dc3545; color: #fff; }
-        .delete-btn:hover { background: #b02a37; }
-        .regen-btn { background: #6c63ff; color: #fff; }
-        .regen-btn:hover { background: #5750d6; }
-        .regen-btn.gs1 { background: #8b5cf6; }
-        .regen-btn.gs1:hover { background: #7c3aed; }
-
-        .empty-history { text-align: center; color: #5a5a7a; padding: 30px 20px; font-size: 0.9rem; }
-
-        #app-toast {
-            position: fixed;
-            bottom: 24px;
-            left: 50%;
-            transform: translateX(-50%);
-            background: #2a2a45;
-            color: #e8e8f0;
-            padding: 12px 22px;
-            border-radius: 12px;
-            font-size: 0.85rem;
-            opacity: 0;
-            transition: opacity 0.3s;
-            z-index: 1000;
-            pointer-events: none;
-            max-width: 90%;
-            text-align: center;
-            box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
-        }
-
-        #file-input { display: none; }
-
-        @media (prefers-reduced-motion: reduce) {
-            *, *::before, *::after {
-                animation-duration: 0.01ms !important;
-                animation-iteration-count: 1 !important;
-                transition-duration: 0.01ms !important;
-            }
-        }
-    </style>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#070a13">
+<title>DMS Scanner Pro — сканирование повреждённых DataMatrix и QR</title>
+<style>
+:root{
+  --bg:#070a13;
+  --glass:rgba(255,255,255,.045);
+  --glass2:rgba(255,255,255,.085);
+  --line:rgba(255,255,255,.09);
+  --line2:rgba(255,255,255,.18);
+  --text:#eaf0fb;
+  --muted:#8a94a9;
+  --accent:#8b7bff;
+  --acc1:#7c5cff;
+  --acc2:#22d3ee;
+  --grad:linear-gradient(120deg,#7c5cff,#4d7cff 55%,#22d3ee);
+  --ok:#34d399; --warn:#fbbf24; --err:#f87171;
+  --radius:20px;
+  --shadow:0 18px 50px rgba(2,5,14,.55);
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+html,body{margin:0;padding:0;color:var(--text);min-height:100%;
+  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+  -webkit-tap-highlight-color:transparent}
+body{
+  background:
+    radial-gradient(1100px 700px at 85% -12%, rgba(124,92,255,.16), transparent 60%),
+    radial-gradient(900px 650px at -12% 108%, rgba(34,211,238,.11), transparent 58%),
+    linear-gradient(180deg,#070a13,#0a101d 55%,#060911);
+  background-attachment:fixed;
+}
+::selection{background:rgba(124,92,255,.35)}
+:focus-visible{outline:2px solid rgba(139,123,255,.6);outline-offset:2px}
+::-webkit-scrollbar{width:10px;height:10px}
+::-webkit-scrollbar-thumb{background:rgba(255,255,255,.14);border-radius:99px;border:2px solid transparent;background-clip:content-box}
+::-webkit-scrollbar-track{background:transparent}
+
+/* ---------- header ---------- */
+header{position:sticky;top:0;z-index:20;
+  background:rgba(9,12,22,.72);backdrop-filter:blur(18px) saturate(1.5);
+  -webkit-backdrop-filter:blur(18px) saturate(1.5);
+  border-bottom:1px solid rgba(255,255,255,.07)}
+.header-row{display:flex;align-items:center;gap:12px;max-width:820px;margin:0 auto;padding:12px 16px}
+.logo{display:flex;align-items:center;gap:9px;font-weight:800;font-size:16.5px;letter-spacing:.2px;white-space:nowrap}
+.logo-mark{display:grid;place-items:center;width:34px;height:34px;border-radius:11px;color:#c3b8ff;
+  background:linear-gradient(135deg,rgba(124,92,255,.28),rgba(34,211,238,.18));
+  border:1px solid rgba(139,123,255,.35);
+  box-shadow:0 0 18px rgba(124,92,255,.3), inset 0 1px 0 rgba(255,255,255,.14)}
+.logo-text{background:var(--grad);-webkit-background-clip:text;background-clip:text;color:transparent}
+.logo-text small{font-weight:600;opacity:.8;font-size:10.5px;letter-spacing:1.6px;text-transform:uppercase;margin-left:5px}
+
+.tabs{display:flex;gap:4px;margin-left:auto;padding:4px;border-radius:14px;
+  background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.08)}
+.tab-btn{background:transparent;border:0;color:var(--muted);padding:8px 15px;border-radius:10px;
+  font-size:13.5px;font-weight:600;cursor:pointer;transition:all .2s ease;white-space:nowrap}
+.tab-btn:hover{color:var(--text)}
+.tab-btn.active{background:var(--grad);color:#fff;box-shadow:0 4px 18px rgba(101,88,255,.45)}
+
+/* ---------- layout ---------- */
+main{max-width:820px;margin:0 auto;padding:18px 16px 48px}
+.section{display:none}
+.section.active{display:block;animation:fadeUp .4s cubic-bezier(.2,.8,.2,1)}
+@keyframes fadeUp{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+
+.card{position:relative;background:var(--glass);border:1px solid var(--line);border-radius:var(--radius);
+  padding:16px;margin-bottom:16px;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+  box-shadow:var(--shadow), inset 0 1px 0 rgba(255,255,255,.06)}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.grow{flex:1}
+.muted{color:var(--muted);font-size:13px}
+.hint{font-size:12.5px;color:var(--muted);margin-top:10px;line-height:1.5;
+  padding:10px 12px;border-radius:12px;background:rgba(255,255,255,.03);border:1px dashed rgba(255,255,255,.1)}
+
+/* ---------- buttons ---------- */
+.btn{position:relative;display:inline-flex;align-items:center;justify-content:center;gap:7px;
+  background:var(--glass2);border:1px solid var(--line);color:var(--text);padding:11px 18px;
+  border-radius:14px;font-size:14px;font-weight:600;cursor:pointer;user-select:none;
+  transition:transform .15s ease, border-color .2s, box-shadow .2s, background .2s}
+.btn:hover:not(:disabled){border-color:rgba(139,123,255,.55);transform:translateY(-1px)}
+.btn:active:not(:disabled){transform:scale(.97)}
+.btn:disabled{opacity:.4;cursor:default}
+.btn.primary{background:var(--grad);border-color:transparent;color:#fff;
+  box-shadow:0 6px 24px rgba(101,88,255,.4), inset 0 1px 0 rgba(255,255,255,.25)}
+.btn.primary:hover:not(:disabled){box-shadow:0 10px 32px rgba(101,88,255,.55), inset 0 1px 0 rgba(255,255,255,.25)}
+.btn.danger{background:rgba(248,113,113,.1);border-color:rgba(248,113,113,.4);color:var(--err)}
+.btn.danger:hover:not(:disabled){border-color:var(--err);box-shadow:0 0 18px rgba(248,113,113,.25)}
+.btn.big{width:100%;padding:15px;font-size:15.5px;border-radius:16px}
+.btn.icon-btn{width:52px;height:52px;padding:0;border-radius:16px;flex:none}
+
+/* ---------- chips ---------- */
+.chip{display:inline-flex;align-items:center;gap:6px;background:rgba(255,255,255,.05);
+  border:1px solid var(--line);border-radius:999px;padding:6px 12px;font-size:12px;
+  color:var(--muted);white-space:nowrap;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
+.chip b{color:var(--acc2);font-weight:700}
+.chip.ok b{color:var(--ok)} .chip.warn b{color:var(--warn)} .chip.on b{color:var(--accent)}
+
+/* ---------- switch ---------- */
+.switch-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:11px 0;border-top:1px solid rgba(255,255,255,.06)}
+.switch-row:first-of-type{border-top:none}
+.switch-row label{font-size:14px;font-weight:600}
+.switch-row .muted{margin-top:3px;font-weight:400}
+.switch{position:relative;width:46px;height:27px;flex:none}
+.switch input{opacity:0;width:0;height:0}
+.slider{position:absolute;inset:0;background:rgba(255,255,255,.1);border:1px solid var(--line);border-radius:999px;transition:.25s;cursor:pointer}
+.slider:before{content:"";position:absolute;width:21px;height:21px;border-radius:50%;background:#aeb9cc;top:2px;left:2px;transition:.25s cubic-bezier(.34,1.56,.64,1)}
+.switch input:checked + .slider{background:var(--grad);border-color:transparent;box-shadow:0 0 14px rgba(124,92,255,.5)}
+.switch input:checked + .slider:before{transform:translateX(19px);background:#fff}
+
+/* ---------- video ---------- */
+.video-wrap{position:relative;border-radius:24px;overflow:hidden;background:#04060c;
+  aspect-ratio:4/3;max-height:62vh;margin-bottom:12px;
+  border:1px solid rgba(255,255,255,.12);box-shadow:var(--shadow)}
+#video,#overlay{position:absolute;inset:0;width:100%;height:100%}
+#video{object-fit:cover}
+#overlay{pointer-events:none}
+.scan-frame{position:absolute;inset:16px;pointer-events:none;z-index:3;opacity:.92}
+.scan-frame i{position:absolute;width:30px;height:30px;filter:drop-shadow(0 0 7px rgba(124,92,255,.65))}
+.scan-frame i:nth-child(1){top:0;left:0;border-top:3px solid var(--acc1);border-left:3px solid var(--acc1);border-top-left-radius:14px}
+.scan-frame i:nth-child(2){top:0;right:0;border-top:3px solid var(--acc2);border-right:3px solid var(--acc2);border-top-right-radius:14px}
+.scan-frame i:nth-child(3){bottom:0;right:0;border-bottom:3px solid var(--acc2);border-right:3px solid var(--acc2);border-bottom-right-radius:14px}
+.scan-frame i:nth-child(4){bottom:0;left:0;border-bottom:3px solid var(--acc1);border-left:3px solid var(--acc1);border-bottom-left-radius:14px}
+.scan-line{position:absolute;left:10%;right:10%;top:8%;height:2px;border-radius:2px;
+  background:linear-gradient(90deg,transparent,rgba(124,92,255,.85) 30%,rgba(34,211,238,.95) 50%,rgba(124,92,255,.85) 70%,transparent);
+  box-shadow:0 0 16px rgba(90,80,255,.55);animation:scanMove 2.8s ease-in-out infinite alternate}
+@keyframes scanMove{from{top:7%}to{top:91%}}
+@media (prefers-reduced-motion:reduce){.scan-line{animation:none}.section.active{animation:none}}
+
+.cam-placeholder{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;
+  justify-content:center;gap:10px;color:var(--muted);text-align:center;padding:24px;z-index:2;
+  background:radial-gradient(400px 300px at 50% 45%, rgba(124,92,255,.08), transparent 70%)}
+.cam-placeholder .big-ico{width:64px;height:64px;display:grid;place-items:center;border-radius:20px;
+  background:linear-gradient(135deg,rgba(124,92,255,.2),rgba(34,211,238,.13));
+  border:1px solid rgba(139,123,255,.32);color:#c3b8ff;
+  box-shadow:0 0 26px rgba(124,92,255,.25), inset 0 1px 0 rgba(255,255,255,.14)}
+.ph-title{font-size:15.5px;font-weight:600;color:var(--text)}
+.ph-sub{font-size:12.5px}
+
+/* ---------- status ---------- */
+#status{display:flex;align-items:center;justify-content:center;gap:8px;min-height:38px;
+  font-size:13.5px;font-weight:600;text-align:center;margin:2px auto 14px;width:fit-content;max-width:100%;
+  padding:8px 16px;border-radius:999px;background:rgba(255,255,255,.05);border:1px solid var(--line);
+  backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
+#status:empty{visibility:hidden}
+#status:before{content:"";width:8px;height:8px;border-radius:50%;background:var(--muted);flex:none}
+#status.search{color:var(--muted)}
+#status.search:before{background:var(--acc2);animation:pulse 1.6s ease-in-out infinite}
+#status.work{color:var(--warn)} #status.work:before{background:var(--warn);animation:pulse .8s ease-in-out infinite}
+#status.ok{color:var(--ok)} #status.ok:before{background:var(--ok)}
+#status.err{color:var(--err)} #status.err:before{background:var(--err)}
+@keyframes pulse{0%,100%{opacity:.4;transform:scale(.85)}50%{opacity:1;transform:scale(1.15)}}
+
+/* ---------- inputs ---------- */
+select,input[type=text],textarea{background:rgba(10,14,26,.6);border:1px solid var(--line);color:var(--text);
+  border-radius:12px;padding:11px 12px;font-size:14px;font-family:inherit;transition:border-color .2s, box-shadow .2s}
+textarea{width:100%;resize:vertical;min-height:84px}
+select{padding:9px 12px}
+::placeholder{color:rgba(138,148,169,.6)}
+select:focus,input:focus,textarea:focus{outline:none;border-color:rgba(139,123,255,.6);
+  box-shadow:0 0 0 3px rgba(124,92,255,.18)}
+
+#debugCanvasWrap{display:none;margin-top:4px}
+#debugCanvas{width:100%;border:1px solid var(--line);border-radius:14px;background:#000;display:block}
+
+/* ---------- progress ---------- */
+.progress{height:8px;background:rgba(255,255,255,.07);border-radius:99px;overflow:hidden;margin:12px 0 8px;display:none;position:relative}
+.progress > div{height:100%;background:var(--grad);width:0%;transition:width .2s;border-radius:99px;position:relative;overflow:hidden}
+.progress > div:after{content:"";position:absolute;inset:0;width:60px;
+  background:linear-gradient(90deg,transparent,rgba(255,255,255,.5),transparent);
+  animation:shimmer 1.4s linear infinite}
+@keyframes shimmer{from{transform:translateX(-70px)}to{transform:translateX(420px)}}
+
+/* ---------- history ---------- */
+.hist-item{background:rgba(255,255,255,.04);border:1px solid var(--line);border-radius:16px;padding:12px 14px;margin-bottom:10px;
+  transition:border-color .2s, transform .15s}
+.hist-item:hover{border-color:rgba(139,123,255,.4);transform:translateY(-1px)}
+.hist-top{display:flex;align-items:center;gap:8px;margin-bottom:6px;flex-wrap:wrap}
+.hist-fmt{font-size:10.5px;font-weight:800;letter-spacing:.8px;text-transform:uppercase;
+  background:var(--grad);color:#fff;border-radius:7px;padding:3px 9px}
+.hist-time{font-size:11.5px;color:var(--muted)}
+.hist-text{font-size:13.5px;word-break:break-all;white-space:pre-wrap;
+  font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  background:rgba(0,0,0,.25);border-radius:10px;padding:9px 11px;border:1px solid rgba(255,255,255,.05)}
+.hist-actions{margin-top:9px;display:flex;gap:7px;flex-wrap:wrap}
+.hist-actions .btn{padding:6px 12px;font-size:12px;border-radius:10px;font-weight:600}
+
+/* ---------- modal ---------- */
+.modal-back{position:fixed;inset:0;background:rgba(3,5,11,.72);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);
+  display:none;align-items:center;justify-content:center;z-index:50;padding:16px}
+.modal-back.open{display:flex}
+.modal{background:linear-gradient(180deg,rgba(30,36,56,.94),rgba(17,21,34,.97));border:1px solid rgba(255,255,255,.14);
+  border-radius:24px;max-width:520px;width:100%;max-height:86vh;overflow:auto;padding:20px;
+  box-shadow:0 30px 80px rgba(0,0,0,.6), inset 0 1px 0 rgba(255,255,255,.1);
+  animation:pop .32s cubic-bezier(.34,1.4,.64,1)}
+@keyframes pop{from{opacity:0;transform:scale(.92) translateY(14px)}to{opacity:1;transform:none}}
+.modal h3{margin:0 0 12px;font-size:18px;letter-spacing:.2px}
+.result-text{background:rgba(0,0,0,.3);border:1px solid var(--line);border-radius:14px;
+  padding:13px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:13.5px;
+  word-break:break-all;white-space:pre-wrap;margin:12px 0}
+.badge{display:inline-block;font-size:10.5px;font-weight:800;letter-spacing:.6px;text-transform:uppercase;
+  border-radius:8px;padding:4px 10px;margin-right:6px;margin-bottom:4px}
+.badge.gs1{background:linear-gradient(120deg,#0e9f6e,#34d399);color:#06231a}
+.badge.fmt{background:rgba(255,255,255,.07);border:1px solid var(--line);color:var(--muted)}
+.modal .row{margin-top:14px}
+details{margin-top:10px}
+details summary{cursor:pointer;color:var(--muted);font-size:13px;padding:6px 0}
+details summary:hover{color:var(--text)}
+details pre{font-size:11px;background:rgba(0,0,0,.3);border:1px solid var(--line);
+  border-radius:12px;padding:10px;overflow:auto;white-space:pre-wrap;word-break:break-all}
+
+.err-box{background:rgba(248,113,113,.1);border:1px solid rgba(248,113,113,.45);border-radius:16px;
+  padding:13px 14px;margin:12px 0;font-size:13px}
+.err-box b{color:var(--err)}
+
+/* ---------- generator ---------- */
+.qr-out{display:flex;justify-content:center;margin:14px 0}
+#qrCanvas{border-radius:16px;background:#fff;padding:10px;max-width:100%;
+  box-shadow:0 0 0 1px rgba(255,255,255,.2), 0 12px 40px rgba(34,211,238,.15)}
+
+/* ---------- toast ---------- */
+#toast{position:fixed;left:50%;bottom:28px;transform:translateX(-50%) translateY(24px);
+  background:rgba(26,31,48,.92);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);
+  border:1px solid rgba(255,255,255,.14);color:#fff;padding:11px 20px;border-radius:999px;font-size:13.5px;
+  font-weight:600;opacity:0;pointer-events:none;transition:.3s cubic-bezier(.2,.8,.2,1);z-index:99;
+  max-width:90vw;text-align:center;box-shadow:0 14px 40px rgba(0,0,0,.5)}
+#toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+
+.action-row{margin-bottom:12px}
+.chip-row{margin-bottom:12px;row-gap:8px}
+
+@media (max-width:560px){
+  .header-row{padding:10px 12px;gap:8px}
+  .logo{font-size:15px}
+  .logo-mark{width:30px;height:30px;border-radius:9px}
+  .tab-btn{padding:7px 10px;font-size:12.5px}
+  main{padding:14px 12px 40px}
+  .chip{padding:5px 10px;font-size:11px}
+  .btn.icon-btn{width:48px;height:48px}
+  .video-wrap{border-radius:20px}
+}
+</style>
 </head>
 <body>
-    <div class="app">
-        <header class="app-header">
-            <h1>📷 QR-Инструменты</h1>
-            <p>Сканер · Генератор · История</p>
-        </header>
 
-        <div class="tabs">
-            <button class="tab-btn active" data-tab="scanner">Сканер</button>
-            <button class="tab-btn" data-tab="generator">Генератор</button>
-            <button class="tab-btn" data-tab="history">История</button>
-        </div>
-
-        <div id="scanner" class="tab-content active">
-            <div id="reader">
-                <video id="reader-video" muted playsinline autoplay></video>
-            </div>
-            <div class="scanner-controls">
-                <button id="btn-start" class="btn-start">▶ Старт сканирования</button>
-                <button id="btn-file" class="btn-file">📁 Скан файла</button>
-                <button id="btn-torch" class="btn-torch" disabled title="Фонарик">🔦</button>
-            </div>
-            <input type="file" id="file-input" accept="image/*" capture="environment">
-            <div id="scan-error" class="error-box" style="display: none;"></div>
-        </div>
-
-        <div id="generator" class="tab-content">
-            <div class="gen-input-group">
-                <input type="text" id="qr-text" placeholder="Введите текст или ссылку...">
-                <button id="generate-btn" class="btn-generate">Создать</button>
-            </div>
-            <div class="gen-options">
-                <label>
-                    <input type="checkbox" id="gs1-mode-checkbox">
-                    GS1-режим (FNC1)
-                </label>
-                <span class="hint">Добавляет исходные разделители FNC1 в QR-код (визуально не видны)</span>
-            </div>
-            <div id="qr-canvas-container"></div>
-            <div id="qr-actions" class="qr-actions" style="display: none;">
-                <button id="share-qr-btn" type="button">📤 Поделиться</button>
-                <button id="download-qr-btn" type="button">💾 Скачать PNG</button>
-            </div>
-            <div id="gen-result" class="gen-result" style="display: none;"></div>
-        </div>
-
-        <div id="history" class="tab-content">
-            <div class="history-header">
-                <button id="clear-all-btn" class="btn-clear-all" style="display: none;">🗑 Очистить всю историю</button>
-            </div>
-            <ul id="history-list"></ul>
-            <div id="empty-history" class="empty-history" style="display: none;">История пуста</div>
-        </div>
+<header>
+  <div class="header-row">
+    <div class="logo">
+      <span class="logo-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16"/>
+          <rect x="9" y="9" width="6" height="6" rx="1.4"/>
+        </svg>
+      </span>
+      <span class="logo-text">DMS Scanner<small>Pro</small></span>
     </div>
+    <nav class="tabs">
+      <button class="tab-btn active" data-tab="scanner">Сканер</button>
+      <button class="tab-btn" data-tab="generator">Генератор</button>
+      <button class="tab-btn" data-tab="history">История</button>
+    </nav>
+  </div>
+</header>
 
-    <div id="scan-modal-overlay" class="scan-modal-overlay">
-        <div class="scan-modal" role="dialog" aria-modal="true" aria-labelledby="scan-modal-title">
-            <div class="scan-modal-header">
-                <h2 id="scan-modal-title">✅ Результат сканирования</h2>
-                <button class="scan-modal-close" id="scan-modal-close" aria-label="Закрыть">✕</button>
-            </div>
-            <div class="scan-modal-body" id="scan-modal-body"></div>
-            <div class="scan-modal-actions" id="scan-modal-actions"></div>
-        </div>
+<main>
+
+<!-- ================= СКАНЕР ================= -->
+<section id="tab-scanner" class="section active">
+  <div class="video-wrap" id="videoWrap">
+    <video id="video" playsinline muted></video>
+    <canvas id="overlay"></canvas>
+    <div class="scan-frame" aria-hidden="true"><i></i><i></i><i></i><i></i><div class="scan-line"></div></div>
+    <div class="cam-placeholder" id="camPlaceholder">
+      <div class="big-ico">
+        <svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M4 8.5A2.5 2.5 0 0 1 6.5 6H8l1.2-1.6a1 1 0 0 1 .8-.4h4a1 1 0 0 1 .8.4L16 6h1.5A2.5 2.5 0 0 1 20 8.5v8a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 16.5Z"/>
+          <circle cx="12" cy="12.5" r="3.2"/>
+        </svg>
+      </div>
+      <div class="ph-title">Наведите камеру на код</div>
+      <div class="ph-sub">DataMatrix и QR — даже повреждённые</div>
     </div>
+  </div>
 
-    <!-- ✅ zxing-wasm (IIFE, глобальная переменная ZXingWASM) -->
-    <script src="https://cdn.jsdelivr.net/npm/zxing-wasm@1.3.5/dist/iife/reader/index.js"></script>
-    <!-- Генератор QR остаётся прежним -->
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode/1.4.4/qrcode.min.js"></script>
+  <div id="status" class="search"></div>
 
-    <script>
-        // ============================================================
-        //  СОСТОЯНИЕ
-        // ============================================================
-        let currentStream = null;
-        let scanningActive = false;
-        let scanningFrameId = null;
-        let isStopping = false;
-        let torchOn = false;
-        let torchSupported = false;
-        let lastScanText = '';
-        let lastScanTime = 0;
-        const SCAN_DEBOUNCE_MS = 3000;
+  <div class="row action-row">
+    <button id="btnStart" class="btn primary grow big" style="flex:2">Старт сканирования</button>
+    <button id="btnTorch" class="btn icon-btn" disabled title="Фонарик" aria-label="Фонарик">
+      <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M8 3h8l-1.2 4.2a1 1 0 0 1-.96.72h-3.68a1 1 0 0 1-.96-.72Z"/>
+        <path d="M10.6 8v12.4a1.4 1.4 0 0 0 2.8 0V8"/>
+        <path d="M12 11.5v3"/>
+      </svg>
+    </button>
+  </div>
 
-        // ✅ OffscreenCanvas для захвата кадров (без вставки в DOM)
-        let captureCanvas = null;
-        let captureCtx = null;
+  <div class="row chip-row">
+    <span class="chip" id="chipFps"><b>—</b> FPS</span>
+    <span class="chip" id="chipMode">режим: <b>обычный</b></span>
+    <span class="chip" id="chipRoi">ROI: <b>—</b></span>
+    <span class="chip" id="chipLight">свет: <b>—</b></span>
+    <span class="chip" id="chipLast"><b>—</b></span>
+  </div>
 
-        let lastGeneratedCanvas = null;
-        let lastGeneratedText = '';
+  <div class="card">
+    <div class="switch-row">
+      <div><label for="chkAggr">Усиленный режим</label>
+        <div class="muted">Сразу подключает тяжёлые методы: upscale, морфологию, тайлы, burst</div></div>
+      <div class="switch"><input type="checkbox" id="chkAggr"><span class="slider"></span></div>
+    </div>
+    <div class="switch-row">
+      <div><label for="chkAutoTorch">Авто-фонарик</label>
+        <div class="muted">Включает свет автоматически при недостатке освещения</div></div>
+      <div class="switch"><input type="checkbox" id="chkAutoTorch"><span class="slider"></span></div>
+    </div>
+    <div class="switch-row">
+      <div><label for="chkDebug">Отладочный превью</label>
+        <div class="muted">Показывает обработанное изображение последней попытки</div></div>
+      <div class="switch"><input type="checkbox" id="chkDebug"><span class="slider"></span></div>
+    </div>
+    <div class="switch-row">
+      <div><label for="selFormats">Типы кодов</label>
+        <div class="muted">Узкий список форматов — меньше ложных срабатываний</div></div>
+      <select id="selFormats">
+        <option value="dmqr" selected>DataMatrix + QR</option>
+        <option value="2d">Все 2D (DM, QR, Aztec, PDF417)</option>
+        <option value="all">Все форматы</option>
+      </select>
+    </div>
+  </div>
 
-        // ============================================================
-        //  ИНИЦИАЛИЗАЦИЯ
-        // ============================================================
-        document.addEventListener('DOMContentLoaded', () => {
-            if (typeof ZXingWASM === 'undefined') {
-                showScanError('Библиотека zxing-wasm не загружена', 'Проверьте интернет-соединение и обновите страницу.');
-                return;
-            }
-            console.log('✓ zxing-wasm загружен');
+  <div class="card">
+    <div class="row">
+      <button id="btnPhoto" class="btn grow">
+        <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3" y="5" width="18" height="14" rx="2.5"/>
+          <circle cx="8.5" cy="10" r="1.5"/>
+          <path d="m21 15-4.2-4.2a1.4 1.4 0 0 0-2 0L7 18.5"/>
+        </svg>
+        Сканировать по фото
+      </button>
+      <button id="btnStopHeavy" class="btn" disabled>Стоп</button>
+    </div>
+    <input type="file" id="fileInput" accept="image/*" style="display:none">
+    <div class="progress" id="photoProgress"><div></div></div>
+    <div class="muted" id="photoStatus"></div>
+    <div class="hint">Для совсем убитых фото: перебирает масштабы (0.5×–3×), повороты, все виды бинаризации и оба декодера. Работает офлайн, без камеры.</div>
+  </div>
 
-            initTabs();
-            initScanner();
-            initGenerator();
-            initHistoryControls();
-            initScanModal();
-            renderHistory();
-        });
+  <div id="debugCanvasWrap" class="card">
+    <div class="muted" style="margin-bottom:6px">Последняя обработанная попытка: <b id="debugLabel">—</b></div>
+    <canvas id="debugCanvas"></canvas>
+  </div>
 
-        // ============================================================
-        //  ВКЛАДКИ
-        // ============================================================
-        function switchTab(tabId) {
-            document.querySelectorAll('.tab-btn').forEach(b => {
-                b.classList.toggle('active', b.dataset.tab === tabId);
-            });
-            document.querySelectorAll('.tab-content').forEach(c => {
-                c.classList.toggle('active', c.id === tabId);
-            });
-            if (tabId !== 'scanner' && scanningActive) stopScanning();
-            if (tabId === 'history') renderHistory();
-        }
+  <div class="err-box" id="errBox" style="display:none">
+    <b id="errTitle"></b>
+    <div id="errMsg" style="margin-top:4px"></div>
+  </div>
+</section>
 
-        function initTabs() {
-            document.querySelectorAll('.tab-btn').forEach(btn => {
-                btn.addEventListener('click', () => switchTab(btn.dataset.tab));
-            });
-        }
+<!-- ================= ГЕНЕРАТОР ================= -->
+<section id="tab-generator" class="section">
+  <div class="card">
+    <label class="muted" for="genText">Текст для QR-кода</label>
+    <textarea id="genText" placeholder="Введите текст или вставьте отсканированный код"></textarea>
+    <div class="row" style="margin-top:10px">
+      <button id="btnGen" class="btn primary grow">Сгенерировать QR</button>
+    </div>
+    <div class="qr-out"><canvas id="qrCanvas"></canvas></div>
+    <div class="row">
+      <button id="btnShareText" class="btn grow">Поделиться текстом</button>
+      <button id="btnShareImg" class="btn grow">Поделиться картинкой</button>
+      <button id="btnDlImg" class="btn grow">Скачать PNG</button>
+    </div>
+    <div class="hint">Уровень коррекции ошибок H — QR восстанавливается до 30% повреждений.</div>
+  </div>
+</section>
 
-        // ============================================================
-        //  МОДАЛКА
-        // ============================================================
-        function initScanModal() {
-            document.getElementById('scan-modal-close').addEventListener('click', closeScanModal);
-            document.getElementById('scan-modal-overlay').addEventListener('click', (e) => {
-                if (e.target.id === 'scan-modal-overlay') closeScanModal();
-            });
-            document.addEventListener('keydown', (e) => {
-                const overlay = document.getElementById('scan-modal-overlay');
-                if (!overlay.classList.contains('show')) return;
-                if (e.key === 'Escape') { closeScanModal(); return; }
-                if (e.key === 'Tab') {
-                    const modal = overlay.querySelector('.scan-modal');
-                    const focusables = modal.querySelectorAll(
-                        'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
-                    );
-                    if (focusables.length === 0) return;
-                    const first = focusables[0];
-                    const last = focusables[focusables.length - 1];
-                    if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
-                    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
-                }
-            });
-        }
+<!-- ================= ИСТОРИЯ ================= -->
+<section id="tab-history" class="section">
+  <div class="card">
+    <div class="row">
+      <span class="muted grow" id="histCount"></span>
+      <button id="btnClearHist" class="btn danger">Очистить всю историю</button>
+    </div>
+  </div>
+  <div id="histList"></div>
+</section>
 
-        function openScanModal() {
-            const overlay = document.getElementById('scan-modal-overlay');
-            overlay.classList.add('show');
-            document.body.style.overflow = 'hidden';
-            const modal = overlay.querySelector('.scan-modal');
-            modal.scrollTop = 0;
-            setTimeout(() => document.getElementById('scan-modal-close').focus(), 100);
-        }
+</main>
 
-        function closeScanModal() {
-            document.getElementById('scan-modal-overlay').classList.remove('show');
-            document.body.style.overflow = '';
-        }
+<!-- модалка результата -->
+<div class="modal-back" id="scanModal">
+  <div class="modal" role="dialog" aria-modal="true">
+    <h3 id="scanModalTitle">Результат</h3>
+    <div id="scanBadges"></div>
+    <div class="result-text" id="scanText"></div>
+    <details>
+      <summary>Технические детали</summary>
+      <pre id="scanRaw"></pre>
+    </details>
+    <div class="row">
+      <button id="mCopy" class="btn primary grow">Копировать</button>
+      <button id="mUse" class="btn grow">В генератор</button>
+      <button id="mShare" class="btn grow">Поделиться</button>
+      <button id="mClose" class="btn">Закрыть</button>
+    </div>
+  </div>
+</div>
 
-        // ============================================================
-        //  СКАНЕР (zxing-wasm)
-        // ============================================================
-        function initScanner() {
-            document.getElementById('btn-start').addEventListener('click', () => {
-                if (scanningActive || isStopping) stopScanning();
-                else startScanning();
-            });
+<div id="toast"></div>
 
-            document.getElementById('btn-file').addEventListener('click', () => {
-                document.getElementById('file-input').click();
-            });
-            document.getElementById('file-input').addEventListener('change', onFileSelected);
-            document.getElementById('btn-torch').addEventListener('click', toggleTorch);
+<script type="module">
+/* ============================================================
+   DMS Scanner Pro — сканирование повреждённых DataMatrix / QR
+   Конвейер: light-методы → ROI → heavy-методы (Sauvola sweep,
+   морфология, CLAHE, локальная нормализация, upscale, тайлы,
+   burst-усреднение) → 2 декодера (zxing-wasm + jsQR).
+   ============================================================ */
 
-            document.addEventListener('visibilitychange', () => {
-                if (document.hidden && scanningActive) stopScanning();
-            });
-        }
+const CFG = {
+  captureMaxSide: 1400,     // макс. сторона рабочего кадра
+  tinySide: 160,            // крошечный кадр для света/ROI
+  lightInterval: 2,         // лёгкие методы каждые N кадров
+  heavyStartFrames: 16,     // кадров без результата до включения heavy
+  heavyPerTick: 1,          // heavy-методов за тик
+  burstEvery: 5,            // каждые N heavy-циклов — burst-усреднение
+  burstLen: 4,              // кадров в burst
+  roiRefresh: 12,           // пересчёт ROI каждые N кадров
+  roiMinSide: 60,           // мин. размер региона
+  roiDensityThr: 0.16,      // порог плотности переходов
+  tileGrid: 3,              // тайлы по стороне
+  tileOverlap: 0.25,
+  successPause: 900,
+  historyMax: 80,
+  upscaleScales: [2, 3],
+  sauvolaWins: [9, 15, 21, 31],
+  sauvolaKs: [0.22, 0.34, 0.5],
+};
 
-        async function startScanning() {
-            if (scanningActive || isStopping) return;
+const FORMAT_PRESETS = {
+  dmqr: ['DataMatrix', 'QRCode'],
+  '2d': ['DataMatrix', 'QRCode', 'Aztec', 'PDF417'],
+  all: null,
+};
 
-            const btnStart = document.getElementById('btn-start');
-            btnStart.disabled = true;
-            btnStart.textContent = '⏳ Запуск...';
+/* ---------- состояние ---------- */
+const state = {
+  stream: null, scanning: false, decoding: false, stopping: false,
+  frameCounter: 0, noResult: 0, fps: 0, fpsCount: 0, fpsTs: 0,
+  lightCursor: 0, heavyCursor: 0, methodQueue: [],
+  burstPending: 0, burstFrames: [], burstGray: null,
+  roiCache: null, roiSkip: 0, roiAttempts: 0,
+  torchSupported: false, torchOn: false, manualTorch: false, autoTorch: false, autoTorchActive: false,
+  aggressive: false, debug: false,
+  formats: 'dmqr',
+  autoFocusMode: null, autoFocusCounter: 0,
+  lastAvgLight: null,
+  methodStats: new Map(), // label → счётчик "почти-успехов"
+  photoAbort: false, photoBusy: false,
+  lastResult: null, lastRaw: null,
+  lastGeneratedCanvas: null,
+};
 
-            document.getElementById('scan-error').style.display = 'none';
+/* ---------- DOM ---------- */
+const $ = id => document.getElementById(id);
+const video = $('video'), overlay = $('overlay'), videoWrap = $('videoWrap');
+const overlayCtx = overlay.getContext('2d');
+const statusEl = $('status'), toastEl = $('toast');
 
-            if (!window.isSecureContext) {
-                showScanError('Небезопасное соединение', 'Камера доступна только по HTTPS или на localhost.');
-                resetStartButton();
-                return;
-            }
-            if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-                showScanError('Браузер не поддерживает камеру', 'navigator.mediaDevices.getUserMedia отсутствует.');
-                resetStartButton();
-                return;
-            }
+/* ---------- библиотеки (CDN с фолбэками) ---------- */
+const CDN = {
+  zxing: [
+    'https://cdn.jsdelivr.net/npm/zxing-wasm@3.1.9/+esm',
+    'https://esm.sh/zxing-wasm@3.1.9',
+    'https://cdn.jsdelivr.net/npm/zxing-wasm@3.1.9/dist/esm/reader.js',
+  ],
+  jsqr: [
+    'https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js',
+    'https://unpkg.com/jsqr@1.4.0/dist/jsQR.js',
+    'https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js',
+  ],
+  qrcode: [
+    'https://cdn.jsdelivr.net/npm/qrcode@1.5.3/build/qrcode.min.js',
+    'https://unpkg.com/qrcode@1.5.3/build/qrcode.min.js',
+  ],
+};
+let zxingLib = null, jsQRReady = false, qrcodeLib = null;
 
-            try {
-                // ✅ 1. Получаем поток с камеры
-                const stream = await navigator.mediaDevices.getUserMedia({
-                    video: {
-                        facingMode: { ideal: "environment" },
-                        width: { ideal: 1920 },
-                        height: { ideal: 1080 }
-                    }
-                });
-
-                currentStream = stream;
-                const videoEl = document.getElementById('reader-video');
-                videoEl.srcObject = stream;
-
-                // Ждём, пока видео будет готово
-                await new Promise((resolve) => {
-                    if (videoEl.readyState >= 2) { resolve(); return; }
-                    videoEl.onloadeddata = () => resolve();
-                });
-                await videoEl.play();
-
-                // ✅ 2. Подготовка canvas для захвата кадров
-                captureCanvas = document.createElement('canvas');
-                captureCanvas.width = videoEl.videoWidth;
-                captureCanvas.height = videoEl.videoHeight;
-                captureCtx = captureCanvas.getContext('2d', { willReadFrequently: true });
-
-                console.log(`✓ Камера запущена (${videoEl.videoWidth}×${videoEl.videoHeight})`);
-
-                scanningActive = true;
-                btnStart.textContent = '⏹ Остановить';
-                btnStart.classList.add('is-scanning');
-                btnStart.disabled = false;
-
-                await checkTorchSupport();
-
-                // ✅ 3. Запуск цикла сканирования
-                scanningFrameId = requestAnimationFrame(scanLoop);
-
-            } catch (err) {
-                console.error('Не удалось запустить камеру:', err);
-                let devices = [];
-                try {
-                    const list = await navigator.mediaDevices.enumerateDevices();
-                    devices = list
-                        .filter(d => d.kind === 'videoinput')
-                        .map(d => ({ label: d.label || '(без имени)', id: d.deviceId ? d.deviceId.substring(0, 8) + '…' : '—' }));
-                } catch (e) {}
-
-                showScanError(
-                    'Не удалось запустить камеру',
-                    'Проверьте разрешения и что страница открыта по HTTPS.',
-                    {
-                        error: `${err?.name || 'Error'}: ${err?.message || String(err)}`,
-                        devices,
-                        diagnostics: {
-                            isSecureContext: window.isSecureContext,
-                            protocol: window.location.protocol,
-                            userAgent: navigator.userAgent
-                        }
-                    }
-                );
-                resetStartButton();
-            }
-        }
-
-        // ✅ Цикл сканирования: захват кадра → readBarcodesFromImageData
-        async function scanLoop() {
-            if (!scanningActive) return;
-
-            const videoEl = document.getElementById('reader-video');
-
-            if (videoEl.readyState === videoEl.HAVE_ENOUGH_DATA) {
-                try {
-                    // Захватываем кадр
-                    captureCtx.drawImage(videoEl, 0, 0, captureCanvas.width, captureCanvas.height);
-                    const imageData = captureCtx.getImageData(0, 0, captureCanvas.width, captureCanvas.height);
-
-                    // ✅ Декодируем через zxing-wasm
-                    const results = await ZXingWASM.readBarcodesFromImageData(imageData, {
-                        formats: ["DataMatrix", "QRCode"],
-                        tryHarder: true,
-                        tryRotate: true,
-                        tryInvert: true
-                    });
-
-                    if (results && results.length > 0) {
-                        const result = results[0];
-                        if (result.text) {
-                            onScanSuccess(result.text, result);
-                            return; // stopScanning уже вызван внутри onScanSuccess
-                        }
-                    }
-                } catch (e) {
-                    // Ошибки декодирования на кадрах без кода — норма, игнорируем
-                }
-            }
-
-            if (scanningActive) {
-                scanningFrameId = requestAnimationFrame(scanLoop);
-            }
-        }
-
-        function resetStartButton() {
-            const btnStart = document.getElementById('btn-start');
-            btnStart.textContent = '▶ Старт сканирования';
-            btnStart.classList.remove('is-scanning');
-            btnStart.disabled = false;
-            scanningActive = false;
-        }
-
-        function showScanError(title, message, details) {
-            closeScanModal();
-            const box = document.getElementById('scan-error');
-            box.style.display = 'block';
-            box.innerHTML = '';
-
-            const h3 = document.createElement('h3');
-            h3.textContent = '⚠ ' + title;
-            box.appendChild(h3);
-
-            const p = document.createElement('p');
-            p.textContent = message;
-            box.appendChild(p);
-
-            if (details) {
-                const det = document.createElement('details');
-                const sum = document.createElement('summary');
-                sum.textContent = 'Показать диагностику';
-                const pre = document.createElement('pre');
-                pre.textContent = JSON.stringify(details, null, 2);
-                det.appendChild(sum);
-                det.appendChild(pre);
-                box.appendChild(det);
-            }
-        }
-
-        async function stopScanning() {
-            if (isStopping) return;
-            if (!scanningActive) return;
-
-            isStopping = true;
-            scanningActive = false;
-
-            // Останавливаем цикл сканирования
-            if (scanningFrameId !== null) {
-                cancelAnimationFrame(scanningFrameId);
-                scanningFrameId = null;
-            }
-
-            // Выключаем фонарик
-            if (torchOn) {
-                try { await setTorch(false); } catch (e) {}
-            }
-
-            // Останавливаем все треки
-            try {
-                if (currentStream) {
-                    currentStream.getTracks().forEach(t => t.stop());
-                    currentStream = null;
-                }
-                const videoEl = document.getElementById('reader-video');
-                if (videoEl) videoEl.srcObject = null;
-            } catch (e) {
-                console.warn('Ошибка остановки камеры:', e);
-            }
-
-            // Сброс canvas
-            captureCanvas = null;
-            captureCtx = null;
-
-            lastScanText = '';
-            lastScanTime = 0;
-            torchSupported = false;
-            torchOn = false;
-
-            resetStartButton();
-
-            const btnTorch = document.getElementById('btn-torch');
-            btnTorch.disabled = true;
-            btnTorch.classList.remove('active');
-            btnTorch.title = 'Фонарик';
-
-            isStopping = false;
-        }
-
-        // ===== ФОНАРИК =====
-        async function checkTorchSupport() {
-            const btnTorch = document.getElementById('btn-torch');
-            try {
-                const track = currentStream?.getVideoTracks?.()[0];
-                if (track && track.getCapabilities) {
-                    const caps = track.getCapabilities();
-                    torchSupported = !!caps.torch;
-                } else {
-                    torchSupported = false;
-                }
-            } catch (e) {
-                torchSupported = false;
-            }
-            btnTorch.disabled = !torchSupported;
-            btnTorch.title = torchSupported ? 'Включить фонарик' : 'Фонарик не поддерживается';
-        }
-
-        async function toggleTorch() {
-            if (!torchSupported || !scanningActive) return;
-            await setTorch(!torchOn);
-        }
-
-        async function setTorch(on) {
-            const btnTorch = document.getElementById('btn-torch');
-            try {
-                const track = currentStream?.getVideoTracks?.()[0];
-                if (!track) throw new Error('Нет видеотрека');
-                await track.applyConstraints({ advanced: [{ torch: on }] });
-                torchOn = on;
-                btnTorch.classList.toggle('active', on);
-                btnTorch.title = on ? 'Выключить фонарик' : 'Включить фонарик';
-            } catch (e) {
-                console.warn('Не удалось переключить фонарик:', e);
-                showToast('Фонарик недоступен на этом устройстве');
-                torchSupported = false;
-                btnTorch.disabled = true;
-            }
-        }
-
-        // ===== СКАН ФАЙЛА =====
-        async function onFileSelected(event) {
-            const file = event.target.files?.[0];
-            if (!file) return;
-
-            if (scanningActive) await stopScanning();
-            document.getElementById('scan-error').style.display = 'none';
-
-            try {
-                const results = await ZXingWASM.readBarcodesFromImageFile(file, {
-                    formats: ["DataMatrix", "QRCode"],
-                    tryHarder: true,
-                    tryRotate: true,
-                    tryInvert: true
-                });
-                if (results && results.length > 0 && results[0].text) {
-                    handleScanResult(results[0].text, results[0]);
-                } else {
-                    throw new Error('Код не найден');
-                }
-            } catch (err) {
-                console.error('Ошибка сканирования файла:', err);
-                showScanError('Не удалось распознать файл', 'Попробуйте другое изображение с чётким QR/DataMatrix.');
-            }
-            event.target.value = '';
-        }
-
-        // ===== УСПЕШНЫЙ СКАН =====
-        function onScanSuccess(decodedText, decodedResult) {
-            const rawText = String(decodedText);
-            const now = Date.now();
-            if (rawText === lastScanText && now - lastScanTime < SCAN_DEBOUNCE_MS) return;
-            lastScanText = rawText;
-            lastScanTime = now;
-
-            if (scanningActive) stopScanning();
-            handleScanResult(rawText, decodedResult);
-        }
-
-        // ============================================================
-        //  РЕЗУЛЬТАТ
-        // ============================================================
-        function handleScanResult(rawText, decodedResult) {
-    const displayText = cleanScanText(rawText);
-    const isGS1 = isGS1Text(rawText);
-    const gs1RawData = isGS1 ? stripSymbologyPrefix(rawText) : null;
-    const hasHidden = rawText !== displayText;
-
-    const bodyEl = document.getElementById('scan-modal-body');
-    const actionsEl = document.getElementById('scan-modal-actions');
-    bodyEl.innerHTML = '';
-    actionsEl.innerHTML = '';
-
-    const wrap = document.createElement('div');
-    if (isGS1) {
-        const badge = document.createElement('span');
-        badge.className = 'gs1-badge';
-        badge.textContent = 'GS1';
-        wrap.appendChild(badge);
-    }
-    const textSpan = document.createElement('span');
-    textSpan.innerHTML = `<strong>Результат:</strong> ${escapeHtml(displayText)}`;
-    wrap.appendChild(textSpan);
-    bodyEl.appendChild(wrap);
-
-    if (hasHidden) {
-        const details = document.createElement('details');
-        details.className = 'raw-details';
-        const summary = document.createElement('summary');
-        summary.textContent = 'Показать исходные данные';
-        const rawCode = document.createElement('code');
-        rawCode.textContent = rawText.replace(/\x1D/g, '␝');
-        details.appendChild(summary);
-        details.appendChild(rawCode);
-        bodyEl.appendChild(details);
-    }
-
-    // ✅ Только одна кнопка — QR
-    const genBtn = document.createElement('button');
-    genBtn.className = 'btn-regen';
-    genBtn.textContent = '↻ QR';
-    genBtn.onclick = () => {
-        closeScanModal();
-        useScannedText(displayText, gs1RawData);
-    };
-    actionsEl.appendChild(genBtn);
-
-    openScanModal();
-    addToHistory({ text: displayText, rawText: gs1RawData, type: 'scan' });
+function loadScript(src) {
+  return new Promise((res, rej) => {
+    const s = document.createElement('script');
+    s.src = src; s.async = true;
+    s.onload = () => res(src);
+    s.onerror = () => rej(new Error('fail ' + src));
+    document.head.appendChild(s);
+  });
 }
-        function cleanScanText(text) {
-            if (!text) return '';
-            let cleaned = String(text);
-            cleaned = cleaned.replace(/^\](d2|Q3|e0|C1)/, '');
-            cleaned = cleaned.replace(/\x1D/g, '');
-            cleaned = cleaned.replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, '');
-            return cleaned;
-        }
+async function loadFirst(urls, check) {
+  for (const u of urls) {
+    try { await loadScript(u); if (check()) return u; } catch (e) {}
+  }
+  return null;
+}
 
-        function isGS1Text(text) {
-            const s = String(text);
-            if (/^\](d2|Q3|e0|C1)/.test(s)) return true;
-            if (/\x1D/.test(s)) return true;
-            return false;
-        }
+/* ---------- утилиты ---------- */
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+let toastTimer = null;
+function showToast(msg) {
+  toastEl.textContent = msg;
+  toastEl.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2200);
+}
+function setStatus(text, kind) {
+  if (!text) { statusEl.textContent = ''; statusEl.className = ''; return; }
+  statusEl.textContent = text;
+  statusEl.className = kind || '';
+}
+function showErr(title, msg) {
+  $('errBox').style.display = 'block';
+  $('errTitle').textContent = title;
+  $('errMsg').textContent = msg || '';
+}
 
-        function stripSymbologyPrefix(text) {
-            return String(text).replace(/^\](d2|Q3|e0|C1)/, '');
-        }
+/* ---------- grayscale и пулы памяти ---------- */
+const bufs = new Map();
+function ensureBuf(key, len, ctor) {
+  let b = bufs.get(key);
+  if (!b || b.length < len) { b = new ctor(len); bufs.set(key, b); }
+  return b;
+}
+function toGray(id, out) {
+  const d = id.data, n = id.width * id.height;
+  const g = out && out.length >= n ? out : new Uint8Array(n);
+  for (let i = 0, p = 0; i < n; i++, p += 4)
+    g[i] = (d[p] * 77 + d[p+1] * 150 + d[p+2] * 29) >> 8;
+  return g;
+}
 
-        function useScannedText(text, rawText = null) {
-            switchTab('generator');
-            const input = document.getElementById('qr-text');
-            const checkbox = document.getElementById('gs1-mode-checkbox');
-            input.value = text;
-            if (rawText) {
-                input.dataset.raw = rawText;
-                checkbox.checked = true;
-            } else {
-                delete input.dataset.raw;
-                checkbox.checked = false;
-            }
-            generateQR();
-        }
+/* ---------- интегральное изображение ---------- */
+function ensureIntegral(w, h) {
+  const s = (w + 1) * (h + 1);
+  return {
+    sum: ensureBuf('intSum', s, Float64Array),
+    sq: ensureBuf('intSq', s, Float64Array),
+  };
+}
+function buildIntegral(g, w, h, ii) {
+  const { sum, sq } = ii;
+  const W = w + 1;
+  for (let x = 0; x < W; x++) { sum[x] = 0; sq[x] = 0; }
+  for (let y = 0; y < h; y++) {
+    let rs = 0, rsq = 0;
+    const row = y * w, irow = (y + 1) * W, prow = y * W;
+    sum[irow] = 0; sq[irow] = 0;
+    for (let x = 0; x < w; x++) {
+      const v = g[row + x];
+      rs += v; rsq += v * v;
+      sum[irow + x + 1] = sum[prow + x + 1] + rs;
+      sq[irow + x + 1] = sq[prow + x + 1] + rsq;
+    }
+  }
+}
 
-        // ============================================================
-        //  ГЕНЕРАТОР (без изменений)
-        // ============================================================
-        function initGenerator() {
-            document.getElementById('generate-btn').addEventListener('click', generateQR);
+/* ---------- бинаризация ---------- */
+function sauvolaBin(g, w, h, win, k) {
+  const ii = ensureIntegral(w, h);
+  buildIntegral(g, w, h, ii);
+  const { sum, sq } = ii;
+  const out = new Uint8Array(w * h);
+  const r = win >> 1, W = w + 1;
+  for (let y = 0; y < h; y++) {
+    const y0 = Math.max(0, y - r), y1 = Math.min(h - 1, y + r);
+    for (let x = 0; x < w; x++) {
+      const x0 = Math.max(0, x - r), x1 = Math.min(w - 1, x + r);
+      const area = (y1 - y0 + 1) * (x1 - x0 + 1);
+      const a = y0 * W + x0, b = y0 * W + x1 + 1, c = (y1 + 1) * W + x0, d2 = (y1 + 1) * W + x1 + 1;
+      const s = sum[d2] - sum[b] - sum[c] + sum[a];
+      const ss = sq[d2] - sq[b] - sq[c] + sq[a];
+      const mean = s / area;
+      const variance = Math.max(0, ss / area - mean * mean);
+      const std = Math.sqrt(variance);
+      const t = mean * (1 + k * (std / 128 - 1));
+      out[y * w + x] = g[y * w + x] > t ? 255 : 0;
+    }
+  }
+  return out;
+}
+function adaptiveMeanBin(g, w, h, win, C) {
+  const ii = ensureIntegral(w, h);
+  buildIntegral(g, w, h, ii);
+  const out = new Uint8Array(w * h);
+  const r = win >> 1, W = w + 1;
+  for (let y = 0; y < h; y++) {
+    const y0 = Math.max(0, y - r), y1 = Math.min(h - 1, y + r);
+    for (let x = 0; x < w; x++) {
+      const x0 = Math.max(0, x - r), x1 = Math.min(w - 1, x + r);
+      const area = (y1 - y0 + 1) * (x1 - x0 + 1);
+      const a = y0 * W + x0, b = y0 * W + x1 + 1, c = (y1 + 1) * W + x0, d2 = (y1 + 1) * W + x1 + 1;
+      const mean = (sum[d2] - sum[b] - sum[c] + sum[a]) / area;
+      out[y * w + x] = g[y * w + x] > mean - C ? 255 : 0;
+    }
+  }
+  return out;
+}
+function otsuBin(g) {
+  const hist = ensureBuf('hist', 256, Uint32Array);
+  hist.fill(0);
+  for (let i = 0; i < g.length; i++) hist[g[i]]++;
+  const n = g.length;
+  let sum = 0;
+  for (let i = 0; i < 256; i++) sum += i * hist[i];
+  let sumB = 0, wB = 0, maxVar = -1, thr = 128;
+  for (let t = 0; t < 256; t++) {
+    wB += hist[t];
+    if (!wB) continue;
+    const wF = n - wB;
+    if (!wF) break;
+    sumB += t * hist[t];
+    const mB = sumB / wB, mF = (sum - sumB) / wF;
+    const v = wB * wF * (mB - mF) * (mB - mF);
+    if (v > maxVar) { maxVar = v; thr = t; }
+  }
+  const out = new Uint8Array(n);
+  for (let i = 0; i < n; i++) out[i] = g[i] > thr ? 255 : 0;
+  return out;
+}
+/* локальная нормализация фона: убирает тени и неравномерную засветку */
+function bgSubtract(g, w, h, win) {
+  const ii = ensureIntegral(w, h);
+  buildIntegral(g, w, h, ii);
+  const out = new Uint8Array(w * h);
+  const r = win >> 1, W = w + 1;
+  for (let y = 0; y < h; y++) {
+    const y0 = Math.max(0, y - r), y1 = Math.min(h - 1, y + r);
+    for (let x = 0; x < w; x++) {
+      const x0 = Math.max(0, x - r), x1 = Math.min(w - 1, x + r);
+      const area = (y1 - y0 + 1) * (x1 - x0 + 1);
+      const a = y0 * W + x0, b = y0 * W + x1 + 1, c = (y1 + 1) * W + x0, d2 = (y1 + 1) * W + x1 + 1;
+      const mean = (sum[d2] - sum[b] - sum[c] + sum[a]) / area;
+      let v = 128 + (g[y * w + x] - mean) * 1.6;
+      out[y * w + x] = v < 0 ? 0 : v > 255 ? 255 : v | 0;
+    }
+  }
+  return out;
+}
 
-            document.getElementById('gs1-mode-checkbox').addEventListener('change', (e) => {
-                const input = document.getElementById('qr-text');
-                if (e.target.checked) {
-                    if (input.value.includes('\x1D')) {
-                        input.dataset.raw = input.value;
-                    } else if (!input.dataset.raw) {
-                        e.target.checked = false;
-                        showToast('Нет GS1-данных для этого текста');
-                        return;
-                    }
-                } else {
-                    delete input.dataset.raw;
-                }
-                if (input.value.trim()) generateQR();
-            });
+/* ---------- морфология (separable min/max) ---------- */
+function minFilter(g, w, h, r) {
+  const tmp = ensureBuf('morphTmp', w * h, Uint8Array);
+  for (let y = 0; y < h; y++) {
+    const row = y * w;
+    for (let x = 0; x < w; x++) {
+      let m = 255;
+      const x0 = Math.max(0, x - r), x1 = Math.min(w - 1, x + r);
+      for (let i = x0; i <= x1; i++) if (g[row + i] < m) m = g[row + i];
+      tmp[row + x] = m;
+    }
+  }
+  for (let x = 0; x < w; x++) {
+    for (let y = 0; y < h; y++) {
+      let m = 255;
+      const y0 = Math.max(0, y - r), y1 = Math.min(h - 1, y + r);
+      for (let i = y0; i <= y1; i++) { const v = tmp[i * w + x]; if (v < m) m = v; }
+      g[y * w + x] = m;
+    }
+  }
+  return g;
+}
+function maxFilter(g, w, h, r) {
+  const tmp = ensureBuf('morphTmp', w * h, Uint8Array);
+  for (let y = 0; y < h; y++) {
+    const row = y * w;
+    for (let x = 0; x < w; x++) {
+      let m = 0;
+      const x0 = Math.max(0, x - r), x1 = Math.min(w - 1, x + r);
+      for (let i = x0; i <= x1; i++) if (g[row + i] > m) m = g[row + i];
+      tmp[row + x] = m;
+    }
+  }
+  for (let x = 0; x < w; x++) {
+    for (let y = 0; y < h; y++) {
+      let m = 0;
+      const y0 = Math.max(0, y - r), y1 = Math.min(h - 1, y + r);
+      for (let i = y0; i <= y1; i++) { const v = tmp[i * w + x]; if (v > m) m = v; }
+      g[y * w + x] = m;
+    }
+  }
+  return g;
+}
+function morphOpen(g, w, h, r) { return maxFilter(minFilter(g, w, h, r), w, h, r); }
+function morphClose(g, w, h, r) { return minFilter(maxFilter(g, w, h, r), w, h, r); }
 
-            document.getElementById('qr-text').addEventListener('input', () => {
-                const input = document.getElementById('qr-text');
-                delete input.dataset.raw;
-                document.getElementById('gs1-mode-checkbox').checked = false;
-            });
+/* ---------- прочие улучшения ---------- */
+function contrastGray(g, factor) {
+  for (let i = 0; i < g.length; i++) {
+    let v = (g[i] - 128) * factor + 128;
+    g[i] = v < 0 ? 0 : v > 255 ? 255 : v | 0;
+  }
+  return g;
+}
+function invertGray(g) {
+  for (let i = 0; i < g.length; i++) g[i] = 255 - g[i];
+  return g;
+}
+function sharpenGray(g, w, h) {
+  const src = ensureBuf('sharpSrc', w * h, Uint8Array);
+  src.set(g);
+  for (let y = 1; y < h - 1; y++) {
+    for (let x = 1; x < w - 1; x++) {
+      const i = y * w + x;
+      const v = 5 * src[i] - src[i-1] - src[i+1] - src[i-w] - src[i+w];
+      g[i] = v < 0 ? 0 : v > 255 ? 255 : v;
+    }
+  }
+  return g;
+}
+function claheGray(g, w, h, tiles, clipLimit) {
+  const tw = Math.ceil(w / tiles), th = Math.ceil(h / tiles);
+  const cdfs = [];
+  for (let ty = 0; ty < tiles; ty++) for (let tx = 0; tx < tiles; tx++) {
+    const hist = new Uint32Array(256);
+    const x0 = tx * tw, x1 = Math.min(w, x0 + tw), y0 = ty * th, y1 = Math.min(h, y0 + th);
+    const area = (x1 - x0) * (y1 - y0);
+    if (!area) { cdfs.push(null); continue; }
+    for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) hist[g[y * w + x]]++;
+    let clipped = 0;
+    const limit = Math.max(1, (clipLimit * area / 256) | 0);
+    for (let i = 0; i < 256; i++) {
+      if (hist[i] > limit) { clipped += hist[i] - limit; hist[i] = limit; }
+    }
+    const redist = clipped / 256;
+    const cdf = new Uint8Array(256);
+    let acc = 0;
+    for (let i = 0; i < 256; i++) { acc += hist[i] + redist; cdf[i] = (acc * 255 / area) | 0; }
+    cdfs.push(cdf);
+  }
+  // применение с билинейной интерполяцией между тайлами
+  const out = ensureBuf('claheOut', w * h, Uint8Array);
+  for (let y = 0; y < h; y++) {
+    const gy = Math.min(tiles - 1, Math.max(0, Math.floor((y + 0.5) / th - 0.5)));
+    const gy1 = Math.min(tiles - 1, gy + 1);
+    const wy = Math.min(1, Math.max(0, (y + 0.5) / th - 0.5 - gy));
+    for (let x = 0; x < w; x++) {
+      const gx = Math.min(tiles - 1, Math.max(0, Math.floor((x + 0.5) / tw - 0.5)));
+      const gx1 = Math.min(tiles - 1, gx + 1);
+      const wx = Math.min(1, Math.max(0, (x + 0.5) / tw - 0.5 - gx));
+      const v = g[y * w + x];
+      const a = cdfs[gy * tiles + gx][v], b = cdfs[gy * tiles + gx1][v];
+      const c = cdfs[gy1 * tiles + gx][v], d = cdfs[gy1 * tiles + gx1][v];
+      const r = a * (1 - wx) * (1 - wy) + b * wx * (1 - wy) + c * (1 - wx) * wy + d * wx * wy;
+      out[y * w + x] = r < 0 ? 0 : r > 255 ? 255 : r | 0;
+    }
+  }
+  return out;
+}
 
-            document.getElementById('share-qr-btn').addEventListener('click', () => {
-                shareQRImage(lastGeneratedCanvas, lastGeneratedText);
-            });
+/* ---------- масштабирование (билинейное) и вырезание региона ---------- */
+function scaleGray(g, w, h, nw, nh, key) {
+  const out = ensureBuf(key || 'scaleOut', nw * nh, Uint8Array);
+  const kx = w / nw, ky = h / nh;
+  for (let y = 0; y < nh; y++) {
+    const sy = Math.min(h - 1, Math.max(0, (y + 0.5) * ky - 0.5));
+    const sy0 = Math.floor(sy), fy = sy - sy0, sy1 = Math.min(h - 1, sy0 + 1);
+    for (let x = 0; x < nw; x++) {
+      const sx = Math.min(w - 1, Math.max(0, (x + 0.5) * kx - 0.5));
+      const sx0 = Math.floor(sx), fx = sx - sx0, sx1 = Math.min(w - 1, sx0 + 1);
+      const a = g[sy0 * w + sx0], b = g[sy0 * w + sx1];
+      const c = g[sy1 * w + sx0], d = g[sy1 * w + sx1];
+      out[y * nw + x] = (a * (1 - fx) * (1 - fy) + b * fx * (1 - fy) + c * (1 - fx) * fy + d * fx * fy) | 0;
+    }
+  }
+  return out;
+}
+function mkMapper(parent, sx, sy, kx, ky) { return { parent, sx, sy, kx, ky }; }
+function mapPoint(m, x, y) {
+  while (m) { x = m.sx + x * m.kx; y = m.sy + y * m.ky; m = m.parent; }
+  return [x, y];
+}
+function cropScaleGray(g, w, h, sx, sy, sw, sh, targetSide, parent) {
+  if (sw < CFG.roiMinSide || sh < CFG.roiMinSide) return null;
+  const aspect = sw / sh;
+  let nw, nh;
+  if (aspect >= 1) { nw = targetSide; nh = Math.max(1, Math.round(targetSide / aspect)); }
+  else { nh = targetSide; nw = Math.max(1, Math.round(targetSide * aspect)); }
+  const out = ensureBuf('cropOut', nw * nh, Uint8Array);
+  const kx = sw / nw, ky = sh / nh;
+  for (let y = 0; y < nh; y++) {
+    const sy2 = Math.min(h - 1, Math.max(0, sy + (y + 0.5) * ky - 0.5));
+    const sy0 = Math.floor(sy2), fy = sy2 - sy0, sy1 = Math.min(h - 1, sy0 + 1);
+    for (let x = 0; x < nw; x++) {
+      const sx2 = Math.min(w - 1, Math.max(0, sx + (x + 0.5) * kx - 0.5));
+      const sx0 = Math.floor(sx2), fx = sx2 - sx0, sx1 = Math.min(w - 1, sx0 + 1);
+      const a = g[sy0 * w + sx0], b = g[sy0 * w + sx1];
+      const c = g[sy1 * w + sx0], d = g[sy1 * w + sx1];
+      out[y * nw + x] = (a * (1 - fx) * (1 - fy) + b * fx * (1 - fy) + c * (1 - fx) * fy + d * fx * fy) | 0;
+    }
+  }
+  return { g: out, w: nw, h: nh, mapper: mkMapper(parent || null, sx, sy, kx, ky) };
+}
+function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
 
-            document.getElementById('download-qr-btn').addEventListener('click', () => {
-                downloadQRImage(lastGeneratedCanvas);
-            });
-        }
+/* ---------- детектор ROI: плотность переходов + доля тёмного ~45% ---------- */
+function detectROI(tg, tw2, th2) {
+  const cell = 8;
+  const cw = Math.floor(tw2 / cell), ch = Math.floor(th2 / cell);
+  if (cw < 3 || ch < 3) return null;
+  const density = new Float32Array(cw * ch);
+  for (let cy = 0; cy < ch; cy++) for (let cx = 0; cx < cw; cx++) {
+    let trans = 0, dark = 0, cnt = 0;
+    for (let y = cy * cell; y < (cy + 1) * cell; y++) for (let x = cx * cell; x < (cx + 1) * cell; x++) {
+      const i = y * tw2 + x;
+      if (x + 1 < tw2 && Math.abs(tg[i + 1] - tg[i]) > 48) trans++;
+      if (tg[i] < 110) dark++;
+      cnt++;
+    }
+    const darkFrac = dark / cnt;
+    const shape = 0.2 + 0.8 * Math.exp(-Math.pow(darkFrac - 0.45, 2) * 8);
+    density[cy * cw + cx] = (trans / cnt) * shape;
+  }
+  let best = 0, bx = 0, by = 0;
+  for (let cy = 0; cy + 2 < ch; cy++) for (let cx = 0; cx + 2 < cw; cx++) {
+    let s = 0;
+    for (let dy = 0; dy < 3; dy++) for (let dx = 0; dx < 3; dx++) s += density[(cy + dy) * cw + cx + dx];
+    if (s > best) { best = s; bx = cx; by = cy; }
+  }
+  if (best <= 0.3) return null;
+  const colAvg = (cx, ya, yb) => { let s = 0; for (let cy = ya; cy < yb; cy++) s += density[cy * cw + cx]; return s / (yb - ya); };
+  const rowAvg = (cy, xa, xb) => { let s = 0; for (let cx = xa; cx < xb; cx++) s += density[cy * cw + cx]; return s / (xb - xa); };
+  const thr = (best / 9) * 0.55;
+  let x0 = bx, y0 = by, x1 = bx + 3, y1 = by + 3;
+  for (let pass = 0; pass < 3; pass++) {
+    if (x0 > 0 && colAvg(x0 - 1, y0, y1) > thr) x0--;
+    if (x1 < cw && colAvg(x1, y0, y1) > thr) x1++;
+    if (y0 > 0 && rowAvg(y0 - 1, x0, x1) > thr) y0--;
+    if (y1 < ch && rowAvg(y1, x0, x1) > thr) y1++;
+  }
+  const pad = cell;
+  const tx0 = Math.max(0, x0 * cell - pad), ty0 = Math.max(0, y0 * cell - pad);
+  const tx1 = Math.min(tw2, x1 * cell + pad), ty1 = Math.min(th2, y1 * cell + pad);
+  if (tx1 - tx0 < CFG.roiMinSide || ty1 - ty0 < CFG.roiMinSide) return null;
+  return { x: tx0, y: ty0, w: tx1 - tx0, h: ty1 - ty0 };
+}
 
-        function generateQR() {
-            const input = document.getElementById('qr-text');
-            const checkbox = document.getElementById('gs1-mode-checkbox');
-            const canvasContainer = document.getElementById('qr-canvas-container');
-            const genResult = document.getElementById('gen-result');
-            const qrActions = document.getElementById('qr-actions');
-            const generateBtn = document.getElementById('generate-btn');
+/* ---------- повороты gray (для фото-пайплайна) ---------- */
+function rotateGray(g, w, h, deg) {
+  const rot = ((deg / 90) | 0) % 4;
+  if (rot === 0) return { g, w, h };
+  const nw = rot % 2 ? h : w, nh = rot % 2 ? w : h;
+  const out = new Uint8Array(nw * nh);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const v = g[y * w + x];
+    let X, Y;
+    if (rot === 1) { X = h - 1 - y; Y = x; }
+    else if (rot === 2) { X = w - 1 - x; Y = h - 1 - y; }
+    else { X = y; Y = w - 1 - x; }
+    out[Y * nw + X] = v;
+  }
+  return { g: out, w: nw, h: nh };
+}
+const sleep = ms => new Promise(r => setTimeout(r, ms));
 
-            const inputText = input.value.trim();
-            if (!inputText) { alert('Пожалуйста, введите текст или ссылку.'); return; }
-            if (generateBtn.disabled) return;
-            generateBtn.disabled = true;
+/* ---------- декодеры ---------- */
+let zxingRead = null;
+async function initZxing() {
+  for (const u of CDN.zxing) {
+    try {
+      const m = await import(u);
+      if (m && m.readBarcodesFromImageData) { zxingRead = m.readBarcodesFromImageData; return true; }
+    } catch (e) {}
+  }
+  return false;
+}
+const idPool = new Map();
+function grayToImageData(g, w, h) {
+  const key = w + 'x' + h;
+  let id = idPool.get(key);
+  if (!id) { id = new ImageData(w, h); idPool.set(key, id); }
+  const d = id.data;
+  for (let i = 0, p = 0; i < w * h; i++, p += 4) {
+    const v = g[i];
+    d[p] = v; d[p + 1] = v; d[p + 2] = v; d[p + 3] = 255;
+  }
+  return id;
+}
+function currentFormats() { return FORMAT_PRESETS[state.formats]; }
+function wantQR() { const f = currentFormats(); return !f || f.includes('QRCode'); }
+function hitFrom(r, mapper, label, decoder) {
+  const pos = r.position || {};
+  const pairs = [['topLeft', 'topLeftCorner'], ['topRight', 'topRightCorner'],
+    ['bottomRight', 'bottomRightCorner'], ['bottomLeft', 'bottomLeftCorner']];
+  let box = null;
+  try {
+    box = pairs.map(([a, b]) => {
+      const p = pos[a] || pos[b];
+      if (!p) return null;
+      const [X, Y] = mapPoint(mapper, p.x, p.y);
+      return [X, Y];
+    });
+    if (box.some(p => !p)) box = null;
+  } catch (e) { box = null; }
+  return { text: r.text, format: r.format || 'Unknown', box, label, decoder };
+}
+async function decodeImageData(id, mapper, label) {
+  const formats = currentFormats();
+  if (zxingRead) {
+    try {
+      const rs = await zxingRead(id, {
+        tryHarder: true, tryRotate: true, tryInvert: true, tryDownscale: true, tryDenoise: true,
+        binarizer: 'GlobalHistogram', maxNumberOfSymbols: 1,
+        formats: formats || undefined,
+      });
+      if (rs && rs.length) return hitFrom(rs[0], mapper, label, 'zxing');
+    } catch (e) {}
+  }
+  if (jsQRReady && window.jsQR && wantQR()) {
+    const r = window.jsQR(id.data, id.width, id.height, { inversionAttempts: 'attemptBoth' });
+    if (r && r.data) return hitFrom({ text: r.data, format: 'QRCode', position: r.location }, mapper, label, 'jsQR');
+  }
+  return null;
+}
+async function decodeGray(g, w, h, mapper, label) {
+  const id = grayToImageData(g, w, h);
+  return decodeImageData(id, mapper, label);
+}
 
-            let textToEncode = inputText;
-            let isGS1 = false;
-            if (checkbox.checked && input.dataset.raw) {
-                textToEncode = input.dataset.raw;
-                isGS1 = true;
-            }
-            if (textToEncode.indexOf('\x1D') !== -1) isGS1 = true;
+/* ---------- canvas'ы и overlay ---------- */
+const captureCanvas = document.createElement('canvas');
+const captureCtx = captureCanvas.getContext('2d', { willReadFrequently: true });
+let capW = 0, capH = 0;
+function makeCanvases() {
+  const vw = video.videoWidth || 1280, vh = video.videoHeight || 960;
+  const k = Math.min(1, CFG.captureMaxSide / Math.max(vw, vh));
+  capW = Math.max(1, Math.round(vw * k)); capH = Math.max(1, Math.round(vh * k));
+  captureCanvas.width = capW; captureCanvas.height = capH;
+  bufs.clear();
+}
+function grabGray() {
+  captureCtx.drawImage(video, 0, 0, capW, capH);
+  const id = captureCtx.getImageData(0, 0, capW, capH);
+  const g = ensureBuf('fullGray', capW * capH, Uint8Array);
+  const vw = video.videoWidth || capW, vh = video.videoHeight || capH;
+  return { g: toGray(id, g), w: capW, h: capH,
+    mapper: mkMapper(null, 0, 0, vw / capW, vh / capH) };
+}
+function makeTiny(full) {
+  const k = Math.max(full.w, full.h) / CFG.tinySide;
+  const tw2 = Math.max(1, Math.round(full.w / k)), th2 = Math.max(1, Math.round(full.h / k));
+  return { g: scaleGray(full.g, full.w, full.h, tw2, th2, 'tinyGray'), w: tw2, h: th2 };
+}
+function roiInFull(full) {
+  if (!state.roiCache) return null;
+  const R = state.roiCache;
+  const pad = Math.round(Math.max(R.w, R.h) * 0.25);
+  const sx = clamp(R.x - pad, 0, full.w - 1), sy = clamp(R.y - pad, 0, full.h - 1);
+  const sw = Math.min(full.w - sx, R.w + pad * 2), sh = Math.min(full.h - sy, R.h + pad * 2);
+  const side = Math.round(Math.max(sw, sh));
+  return cropScaleGray(full.g, full.w, full.h, sx, sy, sw, sh, side);
+}
+function coverTransform() {
+  const vw = video.videoWidth || capW || 1280, vh = video.videoHeight || capH || 960;
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const rect = videoWrap.getBoundingClientRect();
+  const cw = Math.max(1, rect.width * dpr), ch = Math.max(1, rect.height * dpr);
+  if (overlay.width !== Math.round(cw)) overlay.width = Math.round(cw);
+  if (overlay.height !== Math.round(ch)) overlay.height = Math.round(ch);
+  const s = Math.max(cw / vw, ch / vh);
+  return { s, ox: (cw - vw * s) / 2, oy: (ch - vh * s) / 2 };
+}
+function drawOverlayBox(ptsCapture, color, dashed) {
+  const t = coverTransform();
+  const capK = (video.videoWidth || capW) / capW;
+  overlayCtx.clearRect(0, 0, overlay.width, overlay.height);
+  if (!ptsCapture) return;
+  overlayCtx.save();
+  overlayCtx.lineWidth = Math.max(2, 3 * t.dpr);
+  overlayCtx.strokeStyle = color;
+  if (dashed) overlayCtx.setLineDash([10, 6]);
+  overlayCtx.beginPath();
+  ptsCapture.forEach((p, i) => {
+    const x = (p[0] * capK) * t.s + t.ox, y = (p[1] * capK) * t.s + t.oy;
+    i ? overlayCtx.lineTo(x, y) : overlayCtx.moveTo(x, y);
+  });
+  overlayCtx.closePath();
+  overlayCtx.stroke();
+  overlayCtx.restore();
+}
+function clearOverlay() { overlayCtx.clearRect(0, 0, overlay.width, overlay.height); }
+let successShape = null;
+function drawOverlay() {
+  if (successShape) drawOverlayBox(successShape, '#34d399', false);
+  else if (state.roiCache && state.scanning) {
+    const R = state.roiCache;
+    drawOverlayBox([[R.x, R.y], [R.x + R.w, R.y], [R.x + R.w, R.y + R.h], [R.x, R.y + R.h]], '#fbbf24', true);
+  } else clearOverlay();
+}
+function debugShow(v) {
+  if (!state.debug) return;
+  const c = $('debugCanvas');
+  const k = Math.min(1, 320 / Math.max(v.w, v.h));
+  c.width = Math.max(1, Math.round(v.w * k)); c.height = Math.max(1, Math.round(v.h * k));
+  c.getContext('2d').putImageData(grayToImageData(v.g, v.w, v.h), 0, 0);
+  $('debugLabel').textContent = v.label;
+}
 
-            canvasContainer.innerHTML = '';
-            genResult.style.display = 'none';
-            qrActions.style.display = 'none';
+/* ---------- наборы методов ---------- */
+const LIGHT_METHODS = [
+  { label: 'raw', fn: g => g },
+  { label: 'clahe', fn: (g, w, h) => claheGray(g, w, h, 8, 3) },
+  { label: 'otsu', fn: g => otsuBin(g) },
+  { label: 'contrast', fn: g => contrastGray(g, 1.5) },
+  { label: 'sharpen', fn: (g, w, h) => sharpenGray(g, w, h) },
+  { label: 'invert', fn: g => invertGray(g) },
+  { label: 'clahe+sharpen', fn: (g, w, h) => sharpenGray(claheGray(g, w, h, 8, 3), w, h) },
+  { label: 'bgsub', fn: (g, w, h) => bgSubtract(g, w, h, 41) },
+];
+const HEAVY_ORDER = ['sauvola-sweep', 'morph-sauvola', 'mean-sweep', 'otsu-morph',
+  'bgsub-sauvola', 'clahe-sauvola', 'sharpen-sauvola', 'upscale2', 'upscale3', 'tiles', 'burst-avg'];
+let heavyOrder = HEAVY_ORDER.slice();
+function promoteMethod(label) {
+  const base = label.split('·')[0].split('+')[0];
+  const i = heavyOrder.indexOf(base);
+  if (i > 0) { heavyOrder.splice(i, 1); heavyOrder.unshift(base); }
+}
+function sauvolaSweep(g, w, h, out, parent) {
+  const combos = [[15, 0.34], [21, 0.22], [21, 0.34], [31, 0.22], [9, 0.5], [31, 0.5]];
+  for (const [win, k] of combos)
+    out.push({ g: sauvolaBin(g.slice(), w, h, win, k), w, h, mapper: parent, label: 'sauvola-sweep·' + win + '-' + k });
+}
+function heavyVariants(label, g, w, h, parent) {
+  const out = [];
+  if (label === 'sauvola-sweep') sauvolaSweep(g, w, h, out, parent);
+  else if (label === 'morph-sauvola') {
+    out.push({ g: sauvolaBin(morphOpen(g.slice(), w, h, 1), w, h, 15, 0.34), w, h, mapper: parent, label: 'morph-sauvola·open1' });
+    out.push({ g: sauvolaBin(morphClose(g.slice(), w, h, 1), w, h, 15, 0.34), w, h, mapper: parent, label: 'morph-sauvola·close1' });
+    out.push({ g: sauvolaBin(morphOpen(g.slice(), w, h, 2), w, h, 21, 0.34), w, h, mapper: parent, label: 'morph-sauvola·open2' });
+    out.push({ g: sauvolaBin(morphClose(g.slice(), w, h, 2), w, h, 21, 0.34), w, h, mapper: parent, label: 'morph-sauvola·close2' });
+  } else if (label === 'mean-sweep') {
+    out.push({ g: adaptiveMeanBin(g.slice(), w, h, 21, 10), w, h, mapper: parent, label: 'mean-sweep·21-10' });
+    out.push({ g: adaptiveMeanBin(g.slice(), w, h, 41, 16), w, h, mapper: parent, label: 'mean-sweep·41-16' });
+    out.push({ g: otsuBin(g.slice()), w, h, mapper: parent, label: 'mean-sweep·otsu' });
+  } else if (label === 'otsu-morph') {
+    out.push({ g: morphOpen(otsuBin(g.slice()), w, h, 1), w, h, mapper: parent, label: 'otsu-morph·open1' });
+    out.push({ g: morphClose(otsuBin(g.slice()), w, h, 1), w, h, mapper: parent, label: 'otsu-morph·close1' });
+    out.push({ g: morphOpen(otsuBin(g.slice()), w, h, 2), w, h, mapper: parent, label: 'otsu-morph·open2' });
+  } else if (label === 'bgsub-sauvola') {
+    const b = bgSubtract(g.slice(), w, h, 41);
+    out.push({ g: sauvolaBin(b, w, h, 15, 0.34), w, h, mapper: parent, label: 'bgsub-sauvola·s15' });
+    out.push({ g: otsuBin(b.slice()), w, h, mapper: parent, label: 'bgsub-sauvola·otsu' });
+  } else if (label === 'clahe-sauvola') {
+    const c = claheGray(g.slice(), w, h, 8, 3);
+    out.push({ g: sauvolaBin(c, w, h, 15, 0.34), w, h, mapper: parent, label: 'clahe-sauvola·s15' });
+    out.push({ g: otsuBin(c.slice()), w, h, mapper: parent, label: 'clahe-sauvola·otsu' });
+  } else if (label === 'sharpen-sauvola') {
+    out.push({ g: sauvolaBin(sharpenGray(g.slice(), w, h), w, h, 15, 0.34), w, h, mapper: parent, label: 'sharpen-sauvola·s15' });
+  } else if (label === 'upscale2') {
+    const nw = Math.min(2800, w * 2), nh = Math.min(2800, Math.round(h * nw / w));
+    const up = scaleGray(g, w, h, nw, nh, 'up2');
+    const mp = mkMapper(parent, 0, 0, w / nw, h / nh);
+    const upSh = sharpenGray(up.slice(), nw, nh);
+    const upBg = bgSubtract(up.slice(), nw, nh, Math.max(41, nw >> 5));
+    out.push({ g: sauvolaBin(up.slice(), nw, nh, 21, 0.34), w: nw, h: nh, mapper: mp, label: 'upscale2·s21' });
+    out.push({ g: otsuBin(up.slice()), w: nw, h: nh, mapper: mp, label: 'upscale2·otsu' });
+    out.push({ g: sauvolaBin(upBg, nw, nh, 15, 0.34), w: nw, h: nh, mapper: mp, label: 'upscale2·bgsub+s' });
+    out.push({ g: adaptiveMeanBin(up.slice(), nw, nh, 9, 6), w: nw, h: nh, mapper: mp, label: 'upscale2·mean9-6' });
+    out.push({ g: sauvolaBin(upSh, nw, nh, 15, 0.34), w: nw, h: nh, mapper: mp, label: 'upscale2·sharp+s' });
+  } else if (label === 'upscale3') {
+    const nw = Math.min(4200, w * 3), nh = Math.min(4200, Math.round(h * nw / w));
+    const up = scaleGray(g, w, h, nw, nh, 'up3');
+    const mp = mkMapper(parent, 0, 0, w / nw, h / nh);
+    out.push({ g: sauvolaBin(up.slice(), nw, nh, 15, 0.22), w: nw, h: nh, mapper: mp, label: 'upscale3·s15' });
+    out.push({ g: sauvolaBin(up.slice(), nw, nh, 31, 0.34), w: nw, h: nh, mapper: mp, label: 'upscale3·s31' });
+    out.push({ g: adaptiveMeanBin(up.slice(), nw, nh, 9, 6), w: nw, h: nh, mapper: mp, label: 'upscale3·mean9-6' });
+  } else if (label === 'tiles') {
+    const gx = CFG.tileGrid, ow = Math.round(w / gx * CFG.tileOverlap), oh = Math.round(h / gx * CFG.tileOverlap);
+    const cw = Math.round(w / gx), chh = Math.round(h / gx);
+    for (let ty = 0; ty < gx; ty++) for (let tx = 0; tx < gx; tx++) {
+      const sx = Math.max(0, tx * cw - ow), sy = Math.max(0, ty * chh - oh);
+      const sw = Math.min(w - sx, cw + ow * 2), sh = Math.min(h - sy, chh + oh * 2);
+      const reg = cropScaleGray(g, w, h, sx, sy, sw, sh, Math.max(180, Math.round(Math.max(sw, sh) * 2)), parent);
+      if (reg) out.push({ g: reg.g, w: reg.w, h: reg.h, mapper: reg.mapper, label: 'tiles·' + tx + ty });
+    }
+  } else if (label === 'burst-avg') {
+    const b = averageBurst();
+    if (b) {
+      out.push({ g: sauvolaBin(b.g.slice(), b.w, b.h, 15, 0.34), w: b.w, h: b.h, mapper: b.mapper, label: 'burst-avg·s15' });
+      out.push({ g: otsuBin(b.g.slice()), w: b.w, h: b.h, mapper: b.mapper, label: 'burst-avg·otsu' });
+    }
+  }
+  return out;
+}
+async function collectBurst() {
+  state.burstFrames = [];
+  for (let i = 0; i < CFG.burstLen; i++) {
+    if (!state.scanning) return;
+    await sleep(45);
+    if (!state.scanning) return;
+    captureCtx.drawImage(video, 0, 0, capW, capH);
+    const id = captureCtx.getImageData(0, 0, capW, capH);
+    state.burstFrames.push(toGray(id, new Uint8Array(capW * capH)));
+  }
+}
+function averageBurst() {
+  if (!state.burstFrames.length) return null;
+  const n = state.burstFrames.length, len = capW * capH;
+  const acc = new Float32Array(len);
+  for (const f of state.burstFrames) for (let i = 0; i < len; i++) acc[i] += f[i];
+  const g = ensureBuf('burstAvg', len, Uint8Array);
+  for (let i = 0; i < len; i++) g[i] = (acc[i] / n + 0.5) | 0;
+  const vw = video.videoWidth || capW, vh = video.videoHeight || capH;
+  return { g, w: capW, h: capH, mapper: mkMapper(null, 0, 0, vw / capW, vh / capH) };
+}
 
-            QRCode.toCanvas(textToEncode, { width: 200, margin: 2 }, (error, canvas) => {
-                generateBtn.disabled = false;
-                if (error) { console.error(error); alert('Не удалось сгенерировать QR-код.'); return; }
-                canvasContainer.appendChild(canvas);
-                lastGeneratedCanvas = canvas;
-                lastGeneratedText = inputText;
+/* ---------- стадии распознавания ---------- */
+async function runLightStage(full) {
+  const m = LIGHT_METHODS[state.lightCursor % LIGHT_METHODS.length];
+  state.lightCursor++;
+  const targets = [{ g: m.fn(full.g.slice(), full.w, full.h), w: full.w, h: full.h, label: m.label }];
+  if (state.roiCache && state.frameCounter % CFG.roiRefresh === 0) {
+    const reg = roiInFull(full);
+    if (reg) targets.push({ g: m.fn(reg.g.slice(), reg.w, reg.h), w: reg.w, h: reg.h, mapper: reg.mapper, label: m.label + '+roi' });
+  }
+  for (const t of targets) {
+    if (t.w * t.h > 3.2e6) continue;
+    const v = { g: t.g, w: t.w, h: t.h, mapper: t.mapper || full.mapper, label: t.label };
+    debugShow(v);
+    const hit = await decodeGray(t.g, t.w, t.h, v.mapper, t.label);
+    if (hit) { promoteMethod(t.label); return hit; }
+  }
+  return null;
+}
+async function runHeavyStage(full) {
+  const label = heavyOrder[state.heavyCursor % heavyOrder.length];
+  state.heavyCursor++;
+  const targets = [];
+  const reg = roiInFull(full);
+  if (reg) targets.push({ g: reg.g, w: reg.w, h: reg.h, mapper: reg.mapper, tag: 'roi' });
+  targets.push({ g: full.g, w: full.w, h: full.h, tag: 'full' });
+  if (state.burstCounter % CFG.burstEvery === 0 && state.scanning) {
+    await collectBurst();
+    if (!state.scanning) return null;
+    const b = averageBurst();
+    if (b) targets.unshift({ g: b.g, w: b.w, h: b.h, tag: 'burst' });
+  }
+  for (const t of targets) {
+    if (t.w * t.h > 7e6) continue;
+    for (const v of heavyVariants(label, t.g, t.w, t.h, t.mapper || full.mapper)) {
+      if (v.w * v.h > 10e6) continue;
+      debugShow(v);
+      const hit = await decodeGray(v.g, v.w, v.h, v.mapper, v.label);
+      if (hit) { promoteMethod(v.label); return hit; }
+    }
+  }
+  return null;
+}
 
-                qrActions.style.display = 'flex';
-                genResult.style.display = 'block';
-                const badge = isGS1 ? '<span class="gs1-badge">GS1</span> ' : '';
-                genResult.innerHTML = `${badge}<strong>Сгенерировано для:</strong> ${escapeHtml(inputText)}`;
+/* ---------- главный цикл сканирования ---------- */
+let successLatch = false;
+function scanLoop() {
+  if (!state.scanning) return;
+  requestAnimationFrame(scanLoop);
+  if (state.decoding) return;
+  runTick();
+}
+async function runTick() {
+  state.decoding = true;
+  try {
+    state.frameCounter++;
+    updateFps();
+    if (video.readyState < 2) return;
+    const full = grabGray();
+    if (state.frameCounter % 8 === 0) {
+      const tiny = makeTiny(full);
+      let avg = 0;
+      for (let i = 0; i < tiny.g.length; i++) avg += tiny.g[i];
+      state.lastAvgLight = avg / tiny.g.length;
+      maybeAutoTorch();
+    }
+    if (state.frameCounter % CFG.roiRefresh === 0) {
+      const tiny = makeTiny(full);
+      const r = detectROI(tiny.g, tiny.w, tiny.h);
+      if (r) {
+        const kx = full.w / tiny.w, ky = full.h / tiny.h;
+        state.roiCache = { x: Math.round(r.x * kx), y: Math.round(r.y * ky),
+          w: Math.round(r.w * kx), h: Math.round(r.h * ky) };
+      } else state.roiCache = null;
+      drawOverlay();
+    }
+    if (state.frameCounter % CFG.lightInterval === 0 || state.noResult < 2) {
+      const hit = await runLightStage(full);
+      if (hit) { onSuccess(hit); return; }
+      setStatus('Поиск кода…', 'search');
+    }
+    if (state.aggressive || state.noResult >= CFG.heavyStartFrames) {
+      for (let i = 0; i < CFG.heavyPerTick; i++) {
+        const hit = await runHeavyStage(full);
+        if (hit) { onSuccess(hit); return; }
+      }
+      state.noResult = 0;
+      state.burstCounter++;
+      setStatus(state.aggressive ? 'Усиленный поиск…' : 'Сложный код — включаю тяжёлые методы…', 'work');
+    } else {
+      state.noResult++;
+    }
+    if (state.frameCounter % 60 === 0) refreshAutofocus();
+    if (state.frameCounter % 15 === 0) updateHud();
+  } finally {
+    state.decoding = false;
+  }
+}
+function updateFps() {
+  state.fpsCount++;
+  const now = performance.now();
+  if (now - state.fpsTs > 1000) {
+    state.fps = Math.round(state.fpsCount * 1000 / (now - state.fpsTs));
+    state.fpsCount = 0; state.fpsTs = now;
+    $('chipFps').innerHTML = '<b>' + state.fps + '</b> FPS';
+  }
+}
+function updateHud() {
+  const mode = state.aggressive ? 'усиленный' :
+    (state.noResult >= CFG.heavyStartFrames ? 'тяжёлый' : 'обычный');
+  $('chipMode').innerHTML = 'режим: <b>' + mode + '</b>';
+  $('chipRoi').innerHTML = 'ROI: <b>' + (state.roiCache ? Math.round(state.roiCache.w) + '×' + Math.round(state.roiCache.h) : '—') + '</b>';
+  const l = state.lastAvgLight;
+  $('chipLight').innerHTML = 'свет: <b>' + (l == null ? '—' : l < 60 ? 'тёмно' : l > 190 ? 'пересвет' : 'норма') + '</b>';
+  $('chipLast').innerHTML = '<b>' + escapeHtml(state.lastMethodLabel || '—') + '</b>';
+}
+function maybeAutoTorch() {
+  if (!state.autoTorch || !state.torchSupported || state.manualTorch) return;
+  const avg = state.lastAvgLight;
+  if (avg == null) return;
+  if (avg < 55 && !state.torchOn) { setTorch(true, true); state.autoTorchActive = true; }
+  else if (avg > 90 && state.torchOn && state.autoTorchActive) setTorch(false, true);
+}
 
-                addToHistory({ text: inputText, rawText: isGS1 ? textToEncode : null, type: 'generate' });
-            });
-        }
+/* ---------- камера, фонарик, автофокус ---------- */
+async function startScanning() {
+  try {
+    setStatus('Запуск камеры…', 'work');
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 } },
+      audio: false,
+    });
+    state.stream = stream;
+    video.srcObject = stream;
+    await video.play();
+    makeCanvases();
+    resetScanState();
+    state.scanning = true;
+    $('btnStart').textContent = 'Стоп';
+    $('btnStart').classList.remove('primary');
+    $('camPlaceholder').style.display = 'none';
+    setupAutofocus();
+    checkTorchSupport();
+    setStatus('Поиск кода…', 'search');
+    scanLoop();
+  } catch (e) {
+    setStatus('', '');
+    resetStartButton();
+    showErr('Не удалось запустить камеру', (e && e.message) || String(e) +
+      ' — проверьте разрешения на камеру и HTTPS.');
+  }
+}
+function resetScanState() {
+  state.frameCounter = 0; state.noResult = 0;
+  state.lightCursor = 0; state.heavyCursor = 0; state.burstCounter = 0;
+  heavyOrder = HEAVY_ORDER.slice();
+  state.roiCache = null; state.burstFrames = [];
+  successShape = null;
+}
+function resetStartButton() {
+  $('btnStart').textContent = 'Старт сканирования';
+  $('btnStart').classList.add('primary');
+}
+function stopScanning(keepStatus) {
+  state.scanning = false;
+  if (state.stream) {
+    if (state.torchOn) { setTorch(false, true).catch(() => {}); }
+    state.stream.getTracks().forEach(t => t.stop());
+    state.stream = null;
+  }
+  video.srcObject = null;
+  clearOverlay();
+  if (!keepStatus) setStatus('', '');
+  if (!keepStatus) $('camPlaceholder').style.display = 'flex';
+  resetStartButton();
+  $('btnTorch').disabled = true;
+  updateHud();
+  $('chipFps').innerHTML = '<b>—</b> FPS';
+}
+function checkTorchSupport() {
+  state.torchSupported = false;
+  if (!state.stream) return;
+  try {
+    const track = state.stream.getVideoTracks()[0];
+    const caps = track.getCapabilities ? track.getCapabilities() : null;
+    state.torchSupported = !!(caps && 'torch' in caps);
+  } catch (e) {}
+  $('btnTorch').disabled = !state.torchSupported;
+}
+async function setTorch(on, silent) {
+  if (!state.torchSupported || !state.stream) return;
+  try {
+    const track = state.stream.getVideoTracks()[0];
+    await track.applyConstraints({ advanced: [{ torch: on }] });
+    state.torchOn = on;
+    $('btnTorch').classList.toggle('primary', on);
+    if (!silent) showToast(on ? 'Фонарик включён' : 'Фонарик выключен');
+  } catch (e) {
+    if (!silent) showToast('Фонарик не поддерживается');
+  }
+}
+function setupAutofocus() {
+  state.autoFocusMode = null;
+  if (!state.stream) return;
+  try {
+    const track = state.stream.getVideoTracks()[0];
+    const caps = track.getCapabilities ? track.getCapabilities() : null;
+    if (caps && Array.isArray(caps.focusMode)) {
+      if (caps.focusMode.includes('continuous')) state.autoFocusMode = 'continuous';
+      else if (caps.focusMode.includes('auto')) state.autoFocusMode = 'auto';
+    }
+    if (state.autoFocusMode) track.applyConstraints({ advanced: [{ focusMode: state.autoFocusMode }] });
+  } catch (e) {}
+}
+function refreshAutofocus() {
+  if (!state.autoFocusMode || !state.stream) return;
+  try {
+    state.stream.getVideoTracks()[0].applyConstraints({ advanced: [{ focusMode: state.autoFocusMode }] });
+  } catch (e) {}
+}
 
-        async function shareText(text) {
-            if (navigator.share) {
-                try { await navigator.share({ title: 'QR-код', text: text }); return; }
-                catch (e) { if (e.name === 'AbortError') return; console.warn('Ошибка шаринга:', e); }
-            }
-            try { await navigator.clipboard.writeText(text); showToast('📋 Скопировано в буфер обмена'); }
-            catch (e) { prompt('Скопируйте текст:', text); }
-        }
+/* ---------- обработка результата ---------- */
+function stripSymbologyPrefix(t) {
+  return t.replace(/^\s*(QR[- ]?Code|DataMatrix|Data Matrix|GS1|Code ?1?2?8|Aztec|PDF ?417|EAN[- ]?1?3?)\s*[:\-—]\s*/i, '').trim();
+}
+function isGS1Text(t) { return /^\]d2/.test(t) || t.includes('\x1D'); }
+function displayScanText(t) {
+  return t.replace(/\x1D/g, '␝').replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, '');
+}
+function onSuccess(hit) {
+  if (successLatch) return;
+  successLatch = true;
+  setStatus('Код распознан ✓', 'ok');
+  if (hit.box) { successShape = hit.box; drawOverlay(); }
+  stopScanning(true);
+  setTimeout(() => {
+    handleScanResult(hit);
+    successLatch = false;
+  }, CFG.successPause);
+}
+function handleScanResult(hit) {
+  const raw = hit.text;
+  const fmt = hit.format || 'Unknown';
+  const gs1 = isGS1Text(raw);
+  const shown = displayScanText(raw);
+  $('scanBadges').innerHTML =
+    (gs1 ? '<span class="badge gs1">GS1</span>' : '') +
+    '<span class="badge fmt">' + escapeHtml(fmt) + '</span>' +
+    '<span class="badge fmt">' + escapeHtml(hit.decoder || '') + ' · ' + escapeHtml(hit.label || '') + '</span>';
+  $('scanText').textContent = shown;
+  $('scanRaw').textContent = JSON.stringify({
+    text: raw, format: fmt, decoder: hit.decoder, method: hit.label,
+    time: new Date().toLocaleString('ru-RU'),
+  }, null, 2);
+  $('scanModalTitle').textContent = gs1 ? 'Результат (GS1)' : 'Результат';
+  openScanModal();
+  addToHistory({ time: Date.now(), text: shown, raw, format: fmt, source: hit.source || 'камера' });
+}
+async function copyText(t) {
+  try { await navigator.clipboard.writeText(t); showToast('Скопировано'); return; } catch (e) {}
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = t; document.body.appendChild(ta); ta.select();
+    document.execCommand('copy'); ta.remove();
+    showToast('Скопировано');
+  } catch (e) { showToast('Не удалось скопировать'); }
+}
+function useScannedText(text) {
+  $('genText').value = text;
+  switchTab('generator');
+  generateQR();
+  showToast('Перенесено в генератор');
+}
 
-        function shareQRImage(canvas, text) {
-            if (!canvas) { shareText(text); return; }
-            canvas.toBlob(async (blob) => {
-                if (!blob) { shareText(text); return; }
-                const file = new File([blob], 'qr-code.png', { type: 'image/png' });
-                if (navigator.canShare && navigator.canShare({ files: [file] })) {
-                    try { await navigator.share({ files: [file], title: 'QR-код', text: text }); return; }
-                    catch (e) { if (e.name === 'AbortError') return; console.warn('Ошибка шаринга файла:', e); }
-                }
-                downloadQRImage(canvas);
-            }, 'image/png');
-        }
+/* ---------- модалка результата ---------- */
+const modal = $('scanModal');
+function openScanModal() { modal.classList.add('open'); }
+function closeScanModal() { modal.classList.remove('open'); clearOverlay(); successShape = null; }
+modal.addEventListener('mousedown', e => { if (e.target === modal) closeScanModal(); });
+document.addEventListener('keydown', e => {
+  if (!modal.classList.contains('open')) return;
+  if (e.key === 'Escape') closeScanModal();
+  else if (e.key === 'Tab') e.preventDefault();
+});
 
-        function downloadQRImage(canvas) {
-            if (!canvas) return;
-            canvas.toBlob((blob) => {
-                if (!blob) return;
-                const url = URL.createObjectURL(blob);
-                const a = document.createElement('a');
-                a.href = url; a.download = 'qr-code.png';
-                document.body.appendChild(a); a.click(); document.body.removeChild(a);
-                URL.revokeObjectURL(url);
-                showToast('💾 QR-код скачан');
-            }, 'image/png');
-        }
+/* ---------- история ---------- */
+function getHistory() {
+  try { return JSON.parse(localStorage.getItem('dms_history') || '[]'); } catch (e) { return []; }
+}
+function saveHistory(h) {
+  try { localStorage.setItem('dms_history', JSON.stringify(h.slice(0, CFG.historyMax))); } catch (e) {}
+}
+function addToHistory(item) {
+  const h = getHistory();
+  h.unshift(item);
+  saveHistory(h);
+  renderHistory();
+}
+function renderHistory() {
+  const h = getHistory();
+  $('histCount').textContent = 'Записей: ' + h.length;
+  const list = $('histList');
+  if (!h.length) {
+    list.innerHTML = '<div class="card muted">История пуста. Отсканируйте первый код.</div>';
+    return;
+  }
+  list.innerHTML = h.map((it, i) =>
+    '<div class="hist-item"><div class="hist-top"><span class="hist-fmt">' + escapeHtml(it.format || '?') + '</span>' +
+    '<span class="hist-time">' + new Date(it.time).toLocaleString('ru-RU') + (it.source ? ' · ' + escapeHtml(it.source) : '') + '</span></div>' +
+    '<div class="hist-text">' + escapeHtml(it.text) + '</div>' +
+    '<div class="hist-actions"><button class="btn" data-copy="' + i + '">Копировать</button>' +
+    '<button class="btn" data-gen="' + i + '">В генератор</button>' +
+    '<button class="btn danger" data-del="' + i + '">✕</button></div></div>').join('');
+}
 
-        function showToast(message) {
-            let toast = document.getElementById('app-toast');
-            if (!toast) {
-                toast = document.createElement('div');
-                toast.id = 'app-toast';
-                toast.setAttribute('role', 'status');
-                toast.setAttribute('aria-live', 'polite');
-                document.body.appendChild(toast);
-            }
-            toast.textContent = message;
-            toast.style.opacity = '1';
-            clearTimeout(toast._timer);
-            toast._timer = setTimeout(() => { toast.style.opacity = '0'; }, 2200);
-        }
+/* ---------- генератор ---------- */
+async function generateQR() {
+  const text = $('genText').value.trim();
+  if (!text) { showToast('Введите текст'); return; }
+  if (!qrcodeLib) { showToast('Библиотека генерации не загрузилась'); return; }
+  try {
+    await qrcodeLib.toCanvas($('qrCanvas'), text, { width: 340, margin: 2, errorCorrectionLevel: 'H' });
+    state.lastGeneratedCanvas = $('qrCanvas');
+    state.lastGeneratedText = text;
+  } catch (e) {
+    showErr('Ошибка генерации', (e && e.message) || String(e));
+  }
+}
+async function shareText(text) {
+  if (navigator.share) { try { await navigator.share({ text }); return; } catch (e) {} }
+  copyText(text);
+}
+async function shareQRImage() {
+  const c = state.lastGeneratedCanvas;
+  if (!c) { showToast('Сначала сгенерируйте QR'); return; }
+  const blob = await new Promise(r => c.toBlob(r, 'image/png'));
+  const file = new File([blob], 'qrcode.png', { type: 'image/png' });
+  if (navigator.share && navigator.canShare && navigator.canShare({ files: [file] })) {
+    try { await navigator.share({ files: [file], title: 'QR-код' }); return; } catch (e) {}
+  }
+  downloadQRImage();
+}
+function downloadQRImage() {
+  const c = state.lastGeneratedCanvas;
+  if (!c) { showToast('Сначала сгенерируйте QR'); return; }
+  const a = document.createElement('a');
+  a.href = c.toDataURL('image/png');
+  a.download = 'qrcode.png';
+  a.click();
+  showToast('Файл сохранён');
+}
 
-        // ============================================================
-        //  ИСТОРИЯ (без изменений)
-        // ============================================================
-        const HISTORY_KEY = 'qr_tool_history';
+/* ---------- фото-пайплайн (тяжёлый офлайн-режим) ---------- */
+function setPhotoProgress(frac, on) {
+  const p = $('photoProgress');
+  p.style.display = on ? 'block' : 'none';
+  if (on) p.firstElementChild.style.width = Math.round(frac * 100) + '%';
+  $('photoStatus').textContent = on ? 'Перебор методов: ' + Math.round(frac * 100) + '%' : '';
+}
+function onSuccessPhoto(hit) {
+  setPhotoProgress(1, false);
+  setStatus('Код распознан ✓', 'ok');
+  handleScanResult(Object.assign({}, hit, { source: 'фото' }));
+}
+async function processPhotoFile(file) {
+  if (state.photoBusy) return;
+  state.photoBusy = true;
+  state.photoAbort = false;
+  try {
+    const img = await new Promise((res, rej) => {
+      const i = new Image();
+      i.onload = () => res(i);
+      i.onerror = () => rej(new Error('Не удалось прочитать изображение'));
+      i.src = URL.createObjectURL(file);
+    });
+    const maxSide = 1800;
+    const k = Math.min(1, maxSide / Math.max(img.width, img.height));
+    const cw = Math.round(img.width * k), chh = Math.round(img.height * k);
+    const c = document.createElement('canvas');
+    c.width = cw; c.height = chh;
+    const ctx = c.getContext('2d', { willReadFrequently: true });
+    ctx.drawImage(img, 0, 0, cw, chh);
+    const gray0 = toGray(ctx.getImageData(0, 0, cw, chh));
+    const bins = [
+      ['raw', g => g],
+      ['sauvola15', (g, w, h) => sauvolaBin(g, w, h, 15, 0.34)],
+      ['sauvola21', (g, w, h) => sauvolaBin(g, w, h, 21, 0.22)],
+      ['otsu', g => otsuBin(g)],
+      ['clahe+sauvola', (g, w, h) => sauvolaBin(claheGray(g, w, h, 8, 3), w, h, 15, 0.34)],
+      ['bgsub+otsu', (g, w, h) => otsuBin(bgSubtract(g, w, h, 41))],
+      ['open+sauvola', (g, w, h) => sauvolaBin(morphOpen(g, w, h, 2), w, h, 21, 0.34)],
+      ['close+sauvola', (g, w, h) => sauvolaBin(morphClose(g, w, h, 2), w, h, 21, 0.34)],
+    ];
+    const tasks = [];
+    for (const s of [1, 0.75, 1.5, 2, 3, 0.5]) for (const b of bins) tasks.push({ scale: s, rot: 0, bin: b });
+    for (const rot of [90, 270, 180])
+      for (const s of [1, 1.5]) for (const b of [bins[1], bins[3], bins[4]]) tasks.push({ scale: s, rot, bin: b });
+    let done = 0;
+    setPhotoProgress(0, true);
+    setStatus('Обработка фото…', 'work');
+    for (const t of tasks) {
+      if (state.photoAbort) break;
+      let g = gray0, w = cw, h = chh;
+      if (t.scale !== 1) {
+        const nw = Math.round(w * t.scale), nh = Math.round(h * t.scale);
+        if (nw * nh > 6.5e6) { done++; continue; }
+        g = scaleGray(g, w, h, nw, nh, 'photoScale');
+        w = nw; h = nh;
+      }
+      if (t.rot) { const r = rotateGray(g, w, h, t.rot); g = r.g; w = r.w; h = r.h; }
+      const label = 'фото:' + t.bin[0] + '×' + t.scale + (t.rot ? '°' + t.rot : '');
+      const hit = await decodeGray(t.bin[1](g.slice(), w, h), w, h, null, label);
+      done++;
+      setPhotoProgress(done / tasks.length, true);
+      if (hit) { onSuccessPhoto(hit); return; }
+      if (done % 4 === 0) await sleep(0);
+    }
+    setPhotoProgress(0, false);
+    setStatus('', '');
+    if (!state.photoAbort) showErr('Код не найден', 'Перепробовано ' + done + ' комбинаций обработки. Попробуйте фото ближе, чётче или без бликов.');
+  } catch (e) {
+    showErr('Ошибка обработки фото', (e && e.message) || String(e));
+  } finally {
+    state.photoBusy = false;
+    setPhotoProgress(0, false);
+  }
+}
 
-        function getHistory() {
-            try {
-                const stored = localStorage.getItem(HISTORY_KEY);
-                if (!stored) return [];
-                const parsed = JSON.parse(stored);
-                if (!Array.isArray(parsed)) return [];
-                return parsed.filter(item => item && typeof item.text === 'string' && typeof item.type === 'string');
-            } catch (e) { console.warn('Не удалось прочитать историю:', e); return []; }
-        }
-
-        function saveHistory(history) {
-            try { localStorage.setItem(HISTORY_KEY, JSON.stringify(history)); }
-            catch (e) { console.warn('Не удалось сохранить историю:', e); }
-        }
-
-        function addToHistory(item) {
-            const history = getHistory();
-            history.unshift({ text: item.text, rawText: item.rawText || null, type: item.type, timestamp: new Date().toISOString() });
-            if (history.length > 50) history.pop();
-            saveHistory(history);
-        }
-
-        function initHistoryControls() {
-            document.getElementById('clear-all-btn').addEventListener('click', () => {
-                const count = getHistory().length;
-                if (count === 0) return;
-                const confirmed = confirm(`Очистить всю историю?\n\nБудет удалено записей: ${count}.\nЭто действие нельзя отменить.`);
-                if (!confirmed) return;
-                saveHistory([]);
-                renderHistory();
-                showToast('🗑 История очищена');
-            });
-        }
-
-        function renderHistory() {
-            const list = document.getElementById('history-list');
-            const emptyMsg = document.getElementById('empty-history');
-            const clearAllBtn = document.getElementById('clear-all-btn');
-            const history = getHistory();
-
-            list.innerHTML = '';
-
-            if (history.length === 0) { emptyMsg.style.display = 'block'; clearAllBtn.style.display = 'none'; return; }
-            emptyMsg.style.display = 'none';
-            clearAllBtn.style.display = 'flex';
-
-            history.forEach((item, index) => {
-                const li = document.createElement('li');
-                const labelsDiv = document.createElement('div');
-                labelsDiv.className = 'history-labels';
-
-                const typeLabel = document.createElement('span');
-                typeLabel.className = `history-item-type type-${item.type}`;
-                typeLabel.textContent = item.type === 'scan' ? 'Скан' : 'Ген';
-                labelsDiv.appendChild(typeLabel);
-
-                if (item.rawText) {
-                    const gs1Label = document.createElement('span');
-                    gs1Label.className = 'history-item-type type-gs1';
-                    gs1Label.textContent = 'GS1';
-                    labelsDiv.appendChild(gs1Label);
-                }
-
-                const textSpan = document.createElement('span');
-                textSpan.className = 'history-item-text';
-                textSpan.textContent = item.text;
-
-                const actionsDiv = document.createElement('div');
-                actionsDiv.className = 'history-actions';
-
-                const regenBtn = document.createElement('button');
-                regenBtn.className = item.rawText ? 'regen-btn gs1' : 'regen-btn';
-                regenBtn.textContent = '↻';
-                regenBtn.onclick = (e) => { e.stopPropagation(); useScannedText(item.text, item.rawText || null); };
-
-                const delBtn = document.createElement('button');
-                delBtn.className = 'delete-btn';
-                delBtn.textContent = '✕';
-                delBtn.onclick = (e) => { e.stopPropagation(); deleteHistoryItem(index); };
-
-                actionsDiv.appendChild(regenBtn);
-                actionsDiv.appendChild(delBtn);
-                li.appendChild(labelsDiv);
-                li.appendChild(textSpan);
-                li.appendChild(actionsDiv);
-                list.appendChild(li);
-            });
-        }
-
-        function deleteHistoryItem(index) {
-            const history = getHistory();
-            const item = history[index];
-            if (!item) return;
-            const preview = item.text.length > 60 ? item.text.substring(0, 60) + '…' : item.text;
-            const confirmed = confirm(`Удалить эту запись?\n\n«${preview}»\n\nЭто действие нельзя отменить.`);
-            if (!confirmed) return;
-            history.splice(index, 1);
-            saveHistory(history);
-            renderHistory();
-            showToast('🗑 Запись удалена');
-        }
-
-        function escapeHtml(str) {
-            return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#039;');
-        }
-    </script>
+/* ---------- вкладки, события, запуск ---------- */
+function switchTab(tabId) {
+  document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === tabId));
+  document.querySelectorAll('.section').forEach(s => s.classList.toggle('active', s.id === 'tab-' + tabId));
+}
+function wireEvents() {
+  document.querySelectorAll('.tab-btn').forEach(b => b.addEventListener('click', () => switchTab(b.dataset.tab)));
+  $('btnStart').addEventListener('click', () => {
+    if (state.scanning) { stopScanning(); setStatus('Остановлено', ''); }
+    else startScanning();
+  });
+  $('btnTorch').addEventListener('click', () => { state.manualTorch = true; setTorch(!state.torchOn); });
+  $('chkAggr').addEventListener('change', e => { state.aggressive = e.target.checked; updateHud(); });
+  $('chkAutoTorch').addEventListener('change', e => { state.autoTorch = e.target.checked; });
+  $('chkDebug').addEventListener('change', e => {
+    state.debug = e.target.checked;
+    $('debugCanvasWrap').style.display = state.debug ? 'block' : 'none';
+  });
+  $('selFormats').addEventListener('change', () => { state.formats = $('selFormats').value; });
+  $('btnPhoto').addEventListener('click', () => $('fileInput').click());
+  $('fileInput').addEventListener('change', e => {
+    const f = e.target.files[0];
+    if (f) processPhotoFile(f);
+    e.target.value = '';
+  });
+  $('btnStopHeavy').addEventListener('click', () => {
+    if (state.photoBusy) state.photoAbort = true;
+    else if (state.scanning) { stopScanning(); setStatus('Остановлено', ''); }
+  });
+  $('btnGen').addEventListener('click', generateQR);
+  $('btnShareText').addEventListener('click', () => {
+    const t = $('genText').value.trim();
+    if (t) shareText(t); else showToast('Введите текст');
+  });
+  $('btnShareImg').addEventListener('click', shareQRImage);
+  $('btnDlImg').addEventListener('click', downloadQRImage);
+  $('btnClearHist').addEventListener('click', () => {
+    if (confirm('Удалить всю историю?')) { saveHistory([]); renderHistory(); showToast('История очищена'); }
+  });
+  $('histList').addEventListener('click', e => {
+    const t = e.target.closest('button');
+    if (!t) return;
+    const h = getHistory();
+    if (t.dataset.copy !== undefined) {
+      const it = h[+t.dataset.copy];
+      if (it) copyText(it.raw != null ? it.raw : it.text);
+    } else if (t.dataset.gen !== undefined) {
+      const it = h[+t.dataset.gen];
+      if (it) useScannedText(it.raw != null ? it.raw : it.text);
+    } else if (t.dataset.del !== undefined) {
+      h.splice(+t.dataset.del, 1);
+      saveHistory(h);
+      renderHistory();
+    }
+  });
+  $('mCopy').addEventListener('click', () => copyText(state.lastRaw || ''));
+  $('mUse').addEventListener('click', () => { closeScanModal(); if (state.lastRaw) useScannedText(state.lastRaw); });
+  $('mShare').addEventListener('click', () => { const t = state.lastRaw || state.lastResult; if (t) shareText(t); });
+  $('mClose').addEventListener('click', closeScanModal);
+  window.addEventListener('resize', () => { if (state.scanning) drawOverlay(); });
+}
+async function init() {
+  wireEvents();
+  $('btnStart').disabled = true;
+  setStatus('Загрузка библиотек…', 'work');
+  const zxOk = await initZxing();
+  jsQRReady = !!(await loadFirst(CDN.jsqr, () => !!window.jsQR));
+  qrcodeLib = (await loadFirst(CDN.qrcode, () => !!window.QRCode)) ? window.QRCode : null;
+  if (!zxOk) {
+    showErr('zxing-wasm не загрузился',
+      'Не удалось подключить основной декодер. Проверьте интернет или откройте приложение по HTTPS. QR-коды всё ещё доступны через резервный декодер jsQR.');
+  }
+  setStatus('Готов к сканированию', 'search');
+  $('btnStart').disabled = false;
+  renderHistory();
+}
+init();
+</script>
 </body>
 </html>
