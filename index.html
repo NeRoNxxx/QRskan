@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#070a13">
-<title>DMS Scanner Pro — сканирование повреждённых DataMatrix и QR</title>
+<title>DMS Scanner Pro v1.9 — сканирование повреждённых DataMatrix и QR</title>
 <style>
 :root{
   --bg:#070a13;
@@ -418,7 +418,7 @@ Minimum version required to store current data is: `+i+`.
 
 <script type="module">
 /* ============================================================
-   DMS Scanner Pro v1.3 — сканирование повреждённых DataMatrix / QR
+   DMS Scanner Pro v1.9 — сканирование повреждённых DataMatrix / QR
    Конвейер: light-методы → ROI → heavy-методы (Sauvola sweep,
    морфология, CLAHE, локальная нормализация, upscale, тайлы,
    burst-усреднение) → 2 декодера (zxing-wasm + jsQR).
@@ -429,8 +429,8 @@ const CFG = {
   tinySide: 160,            // крошечный кадр для света/ROI
   lightInterval: 2,         // лёгкие методы каждые N кадров
   heavyStartFrames: 16,     // кадров без результата до включения heavy
-  heavyPerTick: 1,          // heavy-методов за тик
-  heavyBudgetMs: 900,       // макс. время одной heavy-стадии (остальное — следующему тику)
+  heavyPerTick: 2,          // heavy-методов за тик
+  heavyBudgetMs: 700,       // макс. время одной heavy-стадии (остальное — следующему тику)
   burstEvery: 5,            // каждые N heavy-циклов — burst-усреднение
   burstLen: 4,              // кадров в burst
   roiRefresh: 12,           // пересчёт ROI каждые N кадров
@@ -725,6 +725,23 @@ function sharpenGray(g, w, h) {
       const i = y * w + x;
       const v = 5 * src[i] - src[i-1] - src[i+1] - src[i-w] - src[i+w];
       g[i] = v < 0 ? 0 : v > 255 ? 255 : v;
+    }
+  }
+  return g;
+}
+function unsharpGray(g, w, h, win, amp) {
+  const ii = ensureIntegral(w, h);
+  buildIntegral(g, w, h, ii);
+  const r = win >> 1, W = w + 1;
+  for (let y = 0; y < h; y++) {
+    const y0 = Math.max(0, y - r), y1 = Math.min(h - 1, y + r);
+    for (let x = 0; x < w; x++) {
+      const x0 = Math.max(0, x - r), x1 = Math.min(w - 1, x + r);
+      const area = (y1 - y0 + 1) * (x1 - x0 + 1);
+      const a = y0 * W + x0, b = y0 * W + x1 + 1, c = (y1 + 1) * W + x0, d2 = (y1 + 1) * W + x1 + 1;
+      const mean = (ii.sum[d2] - ii.sum[b] - ii.sum[c] + ii.sum[a]) / area;
+      let v = g[y * w + x] + amp * (g[y * w + x] - mean);
+      g[y * w + x] = v < 0 ? 0 : v > 255 ? 255 : v | 0;
     }
   }
   return g;
@@ -1026,19 +1043,38 @@ function hitFrom(r, mapper, label, decoder) {
   } catch (e) { box = null; }
   return { text: r.text, format: r.format || 'Unknown', box, label, decoder };
 }
+function isBinaryImageData(id) {
+  const d = id.data, n = id.width * id.height;
+  const step = Math.max(1, Math.floor(n / 512));
+  for (let i = 0; i < n; i += step) {
+    const v = d[i * 4];
+    if (v !== 0 && v !== 255) return false;
+  }
+  return true;
+}
 async function decodeImageData(id, mapper, label) {
   const formats = currentFormats();
   if (zxingRead) {
+    const zxOpts = (bin) => ({
+      tryHarder: true, tryRotate: true, tryInvert: true, tryDownscale: true, tryDenoise: true,
+      binarizer: bin, maxNumberOfSymbols: 1,
+      formats: formats || undefined,
+    });
     try {
-      const rs = await zxingRead(id, {
-        tryHarder: true, tryRotate: true, tryInvert: true, tryDownscale: true, tryDenoise: true,
-        binarizer: 'GlobalHistogram', maxNumberOfSymbols: 1,
-        formats: formats || undefined,
-      });
+      const rs = await zxingRead(id, zxOpts('GlobalHistogram'));
       if (rs && rs.length) return hitFrom(rs[0], mapper, label, 'zxing');
     } catch (e) {}
+    // второй проход с адаптивным бинаризатором — помогает на зернистом фоне;
+    // для уже бинарных вариантов (0/255) смысла нет
+    if (!isBinaryImageData(id) && id.width * id.height <= 1.0e6) {
+      try {
+        const rs = await zxingRead(id, zxOpts('LocalAverage'));
+        if (rs && rs.length) return hitFrom(rs[0], mapper, label, 'zxingLA');
+      } catch (e) {}
+    }
   }
-  if (jsQRReady && window.jsQR && wantQR()) {
+  // jsQR на больших кадрах дорог (чистый JS) и избыточен — QR и так ловит zxing
+  if (jsQRReady && window.jsQR && wantQR() && id.width * id.height <= 1.0e6) {
     const r = window.jsQR(id.data, id.width, id.height, { inversionAttempts: 'attemptBoth' });
     if (r && r.data) return hitFrom({ text: r.data, format: 'QRCode', position: r.location }, mapper, label, 'jsQR');
   }
@@ -1151,15 +1187,14 @@ function computeSharpness(full) {
   }
   return n ? sum / n : 0;
 }
-function drawRoiExtras(t, z, now) {
+function drawRoiExtras(t, z, now, q1, q2) {
   if (!state.scanning) return;
   if (successShape && now - successTime < 2600) return; // при успехе — только зелёная рамка
   const dpr = Math.min(2, window.devicePixelRatio || 1);
-  const pad = Math.round(Math.max(animBox.w, animBox.h) * 0.07) + 8;
+  const m6 = 6 * dpr;
+  const clampEdge = (v, hi) => Math.max(m6, Math.min(hi, v));
   // пунктирная ROI-рамка
   if (animBox.a > 0.15) {
-    const q1 = videoToCanvas([animBox.x - pad, animBox.y - pad], t, z);
-    const q2 = videoToCanvas([animBox.x + animBox.w + pad, animBox.y + animBox.h + pad], t, z);
     overlayCtx.save();
     overlayCtx.setLineDash([6 * dpr, 7 * dpr]);
     overlayCtx.strokeStyle = 'rgba(255,255,255,0.5)';
@@ -1171,21 +1206,20 @@ function drawRoiExtras(t, z, now) {
   const lock = state.roiLockTime || 0;
   if (lock && now - lock < 420 && animBox.a > 0.2) {
     const k = (now - lock) / 420;
-    const grow = 10 + 30 * k;
-    const q1 = videoToCanvas([animBox.x - pad - grow, animBox.y - pad - grow], t, z);
-    const q2 = videoToCanvas([animBox.x + animBox.w + pad + grow, animBox.y + animBox.h + pad + grow], t, z);
+    const grow = (10 + 30 * k) * t.s * z;
+    const f1x = clampEdge(q1[0] - grow, overlay.width - m6), f1y = clampEdge(q1[1] - grow, overlay.height - m6);
+    const f2x = clampEdge(q2[0] + grow, overlay.width - m6), f2y = clampEdge(q2[1] + grow, overlay.height - m6);
     overlayCtx.save();
     overlayCtx.setLineDash([8 * dpr, 9 * dpr]);
     overlayCtx.globalAlpha = Math.max(0, 1 - k) * 0.9;
     overlayCtx.strokeStyle = '#ffffff';
     overlayCtx.lineWidth = Math.max(2, 2.5 * dpr);
-    overlayCtx.strokeRect(q1[0], q1[1], q2[0] - q1[0], q2[1] - q1[1]);
+    overlayCtx.strokeRect(f1x, f1y, f2x - f1x, f2y - f1y);
     overlayCtx.restore();
   }
   // индикатор резкости: честная метрика краёв, без «AF»-магии
   if (animBox.a > 0.5) {
-    const p = videoToCanvas([animBox.x - pad, animBox.y - pad], t, z);
-    const x = p[0] - 16 * dpr, y = p[1] + 6 * dpr;
+    const x = Math.max(18 * dpr, q1[0] - 16 * dpr), y = Math.min(overlay.height - 12 * dpr, q1[1] + 6 * dpr);
     const s = state.sharpState;
     const a = s === 'focusing' ? 0.35 + 0.3 * Math.abs(Math.sin(now / 220)) : (s === 'sharp' ? 1 : 0.65);
     overlayCtx.save();
@@ -1268,9 +1302,13 @@ function drawOverlay() {
   }
   const vw = video.videoWidth || capW || 1280, vh = video.videoHeight || capH || 960;
   if (target) {
-    const mw = Math.min(target.w, vw * 0.7), mh = Math.min(target.h, vh * 0.7);
-    target.x = clamp(target.x, -mw * 0.15, vw - mw * 0.85); // бокс не уезжает за кадр
-    target.y = clamp(target.y, -mh * 0.15, vh - mh * 0.85);
+    // бокс держим в видимой при текущем зуме области (центральная часть кадра):
+    // скобки не улетают за экран
+    const hx = vw / (2 * z), hy = vh / (2 * z);
+    const lx = Math.max(0, vw / 2 - hx), rx = Math.min(vw, vw / 2 + hx);
+    const ty = Math.max(0, vh / 2 - hy), by = Math.min(vh, vh / 2 + hy);
+    if (target.w >= rx - lx) target.x = (rx + lx - target.w) / 2; else target.x = clamp(target.x, lx, rx - target.w);
+    if (target.h >= by - ty) target.y = (by + ty - target.h) / 2; else target.y = clamp(target.y, ty, by - target.h);
   }
   const dt = Math.min(0.5, Math.max(0.001, (now - (animBox.t || now)) / 1000));
   animBox.t = now;
@@ -1291,11 +1329,15 @@ function drawOverlay() {
   if (animBox.a < 0.02) return;
   const alpha = animBox.a * (pulse ? 0.72 + 0.28 * Math.sin(now / 280) : 1);
   const pad = Math.round(Math.max(animBox.w, animBox.h) * 0.07) + 8;
-  const P = [
-    [animBox.x - pad, animBox.y - pad], [animBox.x + animBox.w + pad, animBox.y - pad],
-    [animBox.x + animBox.w + pad, animBox.y + animBox.h + pad], [animBox.x - pad, animBox.y + animBox.h + pad],
-  ].map(p => videoToCanvas(p, t, z));
   const dpr = Math.min(2, window.devicePixelRatio || 1);
+  // прямоугольник зоны в canvas-координатах, зажатый в границы экрана:
+  // скобки и пунктир всегда видимы, даже при зуме и на переходах
+  const q1 = videoToCanvas([animBox.x - pad, animBox.y - pad], t, z);
+  const q2 = videoToCanvas([animBox.x + animBox.w + pad, animBox.y + animBox.h + pad], t, z);
+  const m6 = 6 * dpr;
+  q1[0] = clamp(q1[0], m6, overlay.width - m6); q1[1] = clamp(q1[1], m6, overlay.height - m6);
+  q2[0] = clamp(q2[0], m6, overlay.width - m6); q2[1] = clamp(q2[1], m6, overlay.height - m6);
+  const P = [[q1[0], q1[1]], [q2[0], q1[1]], [q2[0], q2[1]], [q1[0], q2[1]]];
   overlayCtx.save();
   overlayCtx.globalAlpha = alpha;
   if (fill) {
@@ -1324,7 +1366,7 @@ function drawOverlay() {
     overlayCtx.stroke();
   }
   overlayCtx.restore();
-  drawRoiExtras(t, z, now);
+  drawRoiExtras(t, z, now, q1, q2);
 }
 function debugShow(v) {
   if (!state.debug) return;
@@ -1347,7 +1389,7 @@ const LIGHT_METHODS = [
   { label: 'bgsub', fn: (g, w, h) => bgSubtract(g, w, h, 41) },
 ];
 const HEAVY_ORDER = ['sauvola-sweep', 'morph-sauvola', 'mean-sweep', 'otsu-morph',
-  'bgsub-sauvola', 'clahe-sauvola', 'sharpen-sauvola', 'upscale2', 'upscale3', 'tiles', 'burst-avg'];
+  'bgsub-sauvola', 'clahe-sauvola', 'sharpen-sauvola', 'unsharp', 'upscale2', 'upscale3', 'tiles', 'burst-avg'];
 let heavyOrder = HEAVY_ORDER.slice();
 function promoteMethod(label) {
   const base = label.split('·')[0].split('+')[0];
@@ -1357,14 +1399,14 @@ function promoteMethod(label) {
 function sauvolaSweep(g, w, h, out, parent) {
   const combos = [[15, 0.34], [21, 0.22], [21, 0.34], [31, 0.22], [9, 0.5], [31, 0.5]];
   for (const [win, k] of combos)
-    out.push({ g: sauvolaBin(g.slice(), w, h, win, k), w, h, mapper: parent, label: 'sauvola-sweep·' + win + '-' + k });
+    out.push({ g: sauvolaBin(g, w, h, win, k), w, h, mapper: parent, label: 'sauvola-sweep·' + win + '-' + k });
 }
 function heavyVariant(label, g, w, h, parent, i, prep) {
   if (label === 'sauvola-sweep') {
     const combos = [[15, 0.34], [21, 0.22], [21, 0.34], [31, 0.22], [9, 0.5], [31, 0.5]];
     if (i >= combos.length) return null;
     const [win, k] = combos[i];
-    return { g: sauvolaBin(g.slice(), w, h, win, k), w, h, mapper: parent, label: 'sauvola-sweep·' + win + '-' + k };
+    return { g: sauvolaBin(g, w, h, win, k), w, h, mapper: parent, label: 'sauvola-sweep·' + win + '-' + k };
   }
   if (label === 'morph-sauvola') {
     if (i >= 4) return null;
@@ -1373,30 +1415,34 @@ function heavyVariant(label, g, w, h, parent, i, prep) {
     return { g: sauvolaBin(base, w, h, i < 2 ? 15 : 21, 0.34), w, h, mapper: parent, label: 'morph-sauvola·' + (i % 2 === 0 ? 'open' : 'close') + r };
   }
   if (label === 'mean-sweep') {
-    if (i === 0) return { g: adaptiveMeanBin(g.slice(), w, h, 21, 10), w, h, mapper: parent, label: 'mean-sweep·21-10' };
-    if (i === 1) return { g: adaptiveMeanBin(g.slice(), w, h, 41, 16), w, h, mapper: parent, label: 'mean-sweep·41-16' };
-    if (i === 2) return { g: otsuBin(g.slice()), w, h, mapper: parent, label: 'mean-sweep·otsu' };
+    if (i === 0) return { g: adaptiveMeanBin(g, w, h, 21, 10), w, h, mapper: parent, label: 'mean-sweep·21-10' };
+    if (i === 1) return { g: adaptiveMeanBin(g, w, h, 41, 16), w, h, mapper: parent, label: 'mean-sweep·41-16' };
+    if (i === 2) return { g: otsuBin(g), w, h, mapper: parent, label: 'mean-sweep·otsu' };
     return null;
   }
   if (label === 'otsu-morph') {
     if (i >= 3) return null;
-    const base = otsuBin(g.slice());
+    const base = otsuBin(g);
     const r = i < 2 ? 1 : 2;
     return { g: i === 1 ? morphClose(base, w, h, r) : morphOpen(base, w, h, r), w, h, mapper: parent, label: 'otsu-morph·' + (i === 1 ? 'close' : 'open') + r };
   }
   if (label === 'bgsub-sauvola') {
     if (i >= 2) return null;
-    if (!prep.bg) prep.bg = bgSubtract(g.slice(), w, h, 41);
+    if (!prep.bg) prep.bg = bgSubtract(g, w, h, 41);
     return i === 0
       ? { g: sauvolaBin(prep.bg, w, h, 15, 0.34), w, h, mapper: parent, label: 'bgsub-sauvola·s15' }
-      : { g: otsuBin(prep.bg.slice()), w, h, mapper: parent, label: 'bgsub-sauvola·otsu' };
+      : { g: otsuBin(prep.bg), w, h, mapper: parent, label: 'bgsub-sauvola·otsu' };
   }
   if (label === 'clahe-sauvola') {
     if (i >= 2) return null;
-    if (!prep.c) prep.c = claheGray(g.slice(), w, h, 8, 3);
+    if (!prep.c) prep.c = claheGray(g, w, h, 8, 3);
     return i === 0
       ? { g: sauvolaBin(prep.c, w, h, 15, 0.34), w, h, mapper: parent, label: 'clahe-sauvola·s15' }
-      : { g: otsuBin(prep.c.slice()), w, h, mapper: parent, label: 'clahe-sauvola·otsu' };
+      : { g: otsuBin(prep.c), w, h, mapper: parent, label: 'clahe-sauvola·otsu' };
+  }
+  if (label === 'unsharp') {
+    if (i >= 1) return null;
+    return { g: unsharpGray(g.slice(), w, h, 5, 1.2), w, h, mapper: parent, label: 'unsharp·raw' };
   }
   if (label === 'sharpen-sauvola') {
     if (i >= 1) return null;
@@ -1404,7 +1450,7 @@ function heavyVariant(label, g, w, h, parent, i, prep) {
   }
   if (label === 'upscale2') {
     if (w * h * 4 > 10e6) return null;
-    if (i >= 5) return null;
+    if (i >= 7) return null;
     if (!prep.up) {
       const nw = Math.min(2800, w * 2), nh = Math.min(2800, Math.round(h * nw / w));
       prep.up = scaleGray(g, w, h, nw, nh, 'up2');
@@ -1412,16 +1458,19 @@ function heavyVariant(label, g, w, h, parent, i, prep) {
       prep.nw = nw; prep.nh = nh;
     }
     const { up, mp, nw, nh } = prep;
-    if (i === 0) return { g: sauvolaBin(up.slice(), nw, nh, 21, 0.34), w: nw, h: nh, mapper: mp, label: 'upscale2·s21' };
-    if (i === 1) return { g: otsuBin(up.slice()), w: nw, h: nh, mapper: mp, label: 'upscale2·otsu' };
-    if (i === 2) { if (!prep.bg) prep.bg = bgSubtract(up.slice(), nw, nh, Math.max(41, nw >> 5)); return { g: sauvolaBin(prep.bg, nw, nh, 15, 0.34), w: nw, h: nh, mapper: mp, label: 'upscale2·bgsub+s' }; }
-    if (i === 3) return { g: adaptiveMeanBin(up.slice(), nw, nh, 9, 6), w: nw, h: nh, mapper: mp, label: 'upscale2·mean9-6' };
+    // сырой апскейл и clahe на апскейле — победители на реальных кадрах (zxing бинаризует сам)
+    if (i === 0) return { g: up, w: nw, h: nh, mapper: mp, label: 'upscale2·raw' }; // up не мутируется — копия не нужна
+    if (i === 1) return { g: sauvolaBin(up, nw, nh, 21, 0.34), w: nw, h: nh, mapper: mp, label: 'upscale2·s21' };
+    if (i === 2) return { g: claheGray(up, nw, nh, 8, 3), w: nw, h: nh, mapper: mp, label: 'upscale2·clahe' };
+    if (i === 3) return { g: otsuBin(up), w: nw, h: nh, mapper: mp, label: 'upscale2·otsu' };
+    if (i === 4) { if (!prep.bg) prep.bg = bgSubtract(up, nw, nh, Math.max(41, nw >> 5)); return { g: sauvolaBin(prep.bg, nw, nh, 15, 0.34), w: nw, h: nh, mapper: mp, label: 'upscale2·bgsub+s' }; }
+    if (i === 5) return { g: adaptiveMeanBin(up, nw, nh, 9, 6), w: nw, h: nh, mapper: mp, label: 'upscale2·mean9-6' };
     if (!prep.sh) prep.sh = sharpenGray(up.slice(), nw, nh);
     return { g: sauvolaBin(prep.sh, nw, nh, 15, 0.34), w: nw, h: nh, mapper: mp, label: 'upscale2·sharp+s' };
   }
   if (label === 'upscale3') {
     if (w * h * 9 > 10e6) return null;
-    if (i >= 3) return null;
+    if (i >= 5) return null;
     if (!prep.up) {
       const nw = Math.min(4200, w * 3), nh = Math.min(4200, Math.round(h * nw / w));
       prep.up = scaleGray(g, w, h, nw, nh, 'up3');
@@ -1429,9 +1478,11 @@ function heavyVariant(label, g, w, h, parent, i, prep) {
       prep.nw = nw; prep.nh = nh;
     }
     const { up, mp, nw, nh } = prep;
-    if (i === 0) return { g: sauvolaBin(up.slice(), nw, nh, 15, 0.22), w: nw, h: nh, mapper: mp, label: 'upscale3·s15' };
-    if (i === 1) return { g: sauvolaBin(up.slice(), nw, nh, 31, 0.34), w: nw, h: nh, mapper: mp, label: 'upscale3·s31' };
-    return { g: adaptiveMeanBin(up.slice(), nw, nh, 9, 6), w: nw, h: nh, mapper: mp, label: 'upscale3·mean9-6' };
+    if (i === 0) return { g: up, w: nw, h: nh, mapper: mp, label: 'upscale3·raw' }; // up не мутируется — копия не нужна
+    if (i === 1) return { g: sauvolaBin(up, nw, nh, 15, 0.22), w: nw, h: nh, mapper: mp, label: 'upscale3·s15' };
+    if (i === 2) return { g: sauvolaBin(up, nw, nh, 31, 0.34), w: nw, h: nh, mapper: mp, label: 'upscale3·s31' };
+    if (i === 3) return { g: adaptiveMeanBin(up, nw, nh, 9, 6), w: nw, h: nh, mapper: mp, label: 'upscale3·mean9-6' };
+    return { g: claheGray(up, nw, nh, 8, 3), w: nw, h: nh, mapper: mp, label: 'upscale3·clahe' };
   }
   if (label === 'tiles') {
     if (i >= CFG.tileGrid * CFG.tileGrid) return null;
@@ -1449,8 +1500,8 @@ function heavyVariant(label, g, w, h, parent, i, prep) {
     const b = prep.b;
     if (!b || i >= 2) return null;
     return i === 0
-      ? { g: sauvolaBin(b.g.slice(), b.w, b.h, 15, 0.34), w: b.w, h: b.h, mapper: b.mapper, label: 'burst-avg·s15' }
-      : { g: otsuBin(b.g.slice()), w: b.w, h: b.h, mapper: b.mapper, label: 'burst-avg·otsu' };
+      ? { g: sauvolaBin(b.g, b.w, b.h, 15, 0.34), w: b.w, h: b.h, mapper: b.mapper, label: 'burst-avg·s15' }
+      : { g: otsuBin(b.g), w: b.w, h: b.h, mapper: b.mapper, label: 'burst-avg·otsu' };
   }
   return null;
 }
@@ -1478,13 +1529,47 @@ function averageBurst() {
 }
 
 /* ---------- стадии распознавания ---------- */
+function srcFull(full) { return full.g.slice(); }
 async function runLightStage(full) {
+  // быстрый путь: свежий ROI-кроп сырым кадром — GlobalHistogram + LocalAverage + jsQR.
+  // Живой код на живом потоке обычно берётся сразу, без очереди из восьми лёгких методов;
+  // ограничение по времени, чтобы не грузить CPU при высоком FPS
+  if (state.roiCache && performance.now() - (state.lastFastRoiTry || 0) > 220) {
+    state.lastFastRoiTry = performance.now();
+    const regFast = roiInFull(full);
+    if (regFast && regFast.w * regFast.h > 0 && regFast.w * regFast.h <= 3.2e6) {
+      const idFast = grayToImageData(regFast.g, regFast.w, regFast.h);
+      const mapperFast = regFast.mapper || full.mapper;
+      const fmtsFast = currentFormats() || undefined;
+      for (const binFast of ['GlobalHistogram', 'LocalAverage']) {
+        if (zxingRead) {
+          try {
+            const rsFast = await zxingRead(idFast, { tryHarder: true, tryRotate: true, tryInvert: true, tryDownscale: true, tryDenoise: true, binarizer: binFast, maxNumberOfSymbols: 1, formats: fmtsFast });
+            if (rsFast && rsFast.length) return hitFrom(rsFast[0], mapperFast, 'raw+roi', 'zxing');
+          } catch (e) {}
+        }
+      }
+      if (jsQRReady && window.jsQR && wantQR() && regFast.w * regFast.h <= 1.0e6) {
+        const rFast = window.jsQR(idFast.data, idFast.width, idFast.height, { inversionAttempts: 'attemptBoth' });
+        if (rFast && rFast.data) return hitFrom({ text: rFast.data, format: 'QRCode', position: rFast.location }, mapperFast, 'raw+roi', 'jsQR');
+      }
+    }
+  }
   const m = LIGHT_METHODS[state.lightCursor % LIGHT_METHODS.length];
   state.lightCursor++;
-  const targets = [{ g: m.fn(full.g.slice(), full.w, full.h), w: full.w, h: full.h, label: m.label }];
-  if (state.roiCache && state.frameCounter % CFG.roiRefresh === 0) {
-    const reg = roiInFull(full);
-    if (reg) targets.push({ g: m.fn(reg.g.slice(), reg.w, reg.h), w: reg.w, h: reg.h, mapper: reg.mapper, label: m.label + '+roi' });
+  // копия нужна только мутаторам (contrast/invert/sharpen); clahe+sharpen мутирует
+  // уже свежий буфер clahe. Остальным методам передаём буфер напрямую — decode читает, не пишет
+  const needsCopy = m.label === 'contrast' || m.label === 'sharpen' || m.label === 'invert';
+  const targets = [];
+  const reg = state.roiCache ? roiInFull(full) : null;
+  if (reg && reg.w * reg.h > 0 && reg.w * reg.h <= 3.2e6) {
+    // свежий ROI важнее полного кадра: кроп декодируется в разы быстрее и чаще попадает
+    const srcRoi = needsCopy ? reg.g.slice() : reg.g;
+    targets.push({ g: m.fn(srcRoi, reg.w, reg.h), w: reg.w, h: reg.h, mapper: reg.mapper, label: m.label + '+roi' });
+    if (state.frameCounter % 4 === 0)
+      targets.push({ g: m.fn(needsCopy ? srcFull(full) : full.g, full.w, full.h), w: full.w, h: full.h, label: m.label });
+  } else {
+    targets.push({ g: m.fn(needsCopy ? srcFull(full) : full.g, full.w, full.h), w: full.w, h: full.h, label: m.label });
   }
   for (const t of targets) {
     if (t.w * t.h > 3.2e6) continue;
@@ -1549,6 +1634,26 @@ async function runHeavyStage(full) {
 let successLatch = false;
 function scanLoop() {
   if (!state.scanning) return;
+  // requestVideoFrameCallback: тик только на НОВЫЙ кадр камеры — при 60 Гц rAF и
+  // 30 fps потока половина декодов была повтором одного кадра. Safari 15.4+; fallback rAF
+  if (video.requestVideoFrameCallback && !state.rvfcActive) {
+    state.rvfcActive = true;
+    // поколение цикла: незавершённый колбэк прошлой сессии (pending при pause/стопе)
+    // сработает на новом потоке и без guard породит второй параллельный цикл декодирования
+    const gen = (state.rvfcGen = (state.rvfcGen || 0) + 1);
+    const onFrame = () => {
+      if (gen !== state.rvfcGen) return; // устаревшая цепочка глохнет молча — флаг не трогает
+      if (!state.scanning) { state.rvfcActive = false; return; }
+      if (state.decoding) { video.requestVideoFrameCallback(onFrame); return; }
+      runTick().finally(() => {
+        if (gen !== state.rvfcGen) return; // владение перешло новой цепочке
+        if (state.scanning) video.requestVideoFrameCallback(onFrame);
+        else state.rvfcActive = false;
+      });
+    };
+    video.requestVideoFrameCallback(onFrame);
+    return;
+  }
   requestAnimationFrame(scanLoop);
   if (state.decoding) return;
   runTick();
@@ -1601,7 +1706,7 @@ async function runTick() {
         // бокс выравниваем по центру, если наклейка рядом и не крупная
         const fx = tiny.w, fy = tiny.h;
         const rcx = r.x + r.w / 2, rcy = r.y + r.h / 2;
-        if (Math.abs(rcx - fx / 2) <= fx * 0.10 && Math.abs(rcy - fy / 2) <= fy * 0.10 && r.w <= fx * 0.45 && r.h <= fy * 0.45) {
+        if (Math.abs(rcx - fx / 2) <= fx * 0.06 && Math.abs(rcy - fy / 2) <= fy * 0.06 && r.w <= fx * 0.45 && r.h <= fy * 0.45) {
           r = { x: Math.round(Math.max(0, Math.min(fx - r.w, fx / 2 - r.w / 2))),
             y: Math.round(Math.max(0, Math.min(fy - r.h, fy / 2 - r.h / 2))),
             w: r.w, h: r.h, score: r.score };
@@ -1610,6 +1715,16 @@ async function runTick() {
       const nowMs = performance.now();
       if (r) {
         const kx = full.w / tiny.w, ky = full.h / tiny.h;
+        // анти-дрожание: блоб, почти совпадающий с прежним ROI (центр в пределах 2.5% кадра,
+        // размеры в пределах 15%), не обновляет цель — бокс не дёргается от бликов на краях наклейки
+        if (prevRoi && prevRoi.score != null && prevRoi.score >= 0.4 && r.score >= 0.4) {
+          const dxc = Math.abs((r.x + r.w / 2) * kx - (prevRoi.x + prevRoi.w / 2));
+          const dyc = Math.abs((r.y + r.h / 2) * ky - (prevRoi.y + prevRoi.h / 2));
+          if (dxc <= full.w * 0.025 && dyc <= full.h * 0.025 &&
+              Math.abs(r.w * kx - prevRoi.w) <= prevRoi.w * 0.15 && Math.abs(r.h * ky - prevRoi.h) <= prevRoi.h * 0.15) {
+            r = { x: prevRoi.x / kx, y: prevRoi.y / ky, w: prevRoi.w / kx, h: prevRoi.h / ky, score: prevRoi.score };
+          }
+        }
         state.roiCache = { x: Math.round(r.x * kx), y: Math.round(r.y * ky),
           w: Math.round(r.w * kx), h: Math.round(r.h * ky), score: r.score };
         state.roiLostSince = 0;
@@ -1661,7 +1776,7 @@ function updateFps() {
   if (now - state.fpsTs > 1000) {
     state.fps = Math.round(state.fpsCount * 1000 / (now - state.fpsTs));
     state.fpsCount = 0; state.fpsTs = now;
-    $('chipFps').innerHTML = '<b>' + state.fps + '</b> FPS';
+    $('chipFps').innerHTML = '<b>' + state.fps + '</b> FPS · ' + capW + '×' + capH;
   }
 }
 function updateHud() {
@@ -1733,7 +1848,26 @@ async function startScanning() {
       audio: false,
     });
     state.stream = stream;
+    // Safari может отдать 640x480 — дожимаем разрешение лестницей ограничений
+    try {
+      const vt0 = stream.getVideoTracks()[0];
+      const resLadder = [
+        { width: { exact: 1920 }, height: { exact: 1080 } },
+        { width: { exact: 1280 }, height: { exact: 720 } },
+        { width: { ideal: 1920 }, height: { ideal: 1080 } },
+      ];
+      for (const rc of resLadder) {
+        if (!vt0.applyConstraints) break;
+        try { await vt0.applyConstraints(rc); } catch (e) { continue; }
+        const rs2 = vt0.getSettings ? vt0.getSettings() : null;
+        if (rs2 && (rs2.width || 0) >= 1280) break;
+      }
+    } catch (e) {}
     video.srcObject = stream;
+    if (!video._resHandler) {
+      video._resHandler = () => { if (state.stream) { makeCanvases(); state.roiCache = null; } };
+      video.addEventListener('resize', video._resHandler);
+    }
     await video.play();
     makeCanvases();
     resetScanState();
@@ -1771,6 +1905,8 @@ function resetScanState() {
   noHitTicks = 0;
   const aggCb = $('chkAggr');
   state.aggressive = aggCb ? aggCb.checked : false;
+  state.rvfcActive = false; // rVFC-цикл перезапускается: после pause() колбэк мог не сработать
+  state.rvfcGen = (state.rvfcGen || 0) + 1; // инвалидация незавершённых rVFC-колбэков прошлой сессии
   state.zoomCurrent = 1; state.zoomTarget = 1; state.zoomCooldown = 0;
   state.hwZoomCurrent = 1;
   video.style.transform = '';
